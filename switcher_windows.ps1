@@ -65,15 +65,15 @@ if (-not ([System.Management.Automation.PSTypeName]'WinCred').Type) {
                 byte[] bytes = new byte[cred.CredentialBlobSize];
                 Marshal.Copy(cred.CredentialBlob, bytes, 0, cred.CredentialBlobSize);
                 string utf8 = Encoding.UTF8.GetString(bytes);
-                if (utf8.StartsWith("go-keyring-base64:")) return utf8;
-                return Encoding.Unicode.GetString(bytes);
+                return utf8;
+                // Legacy fallback no longer corrupts raw UTF-8 JSON bytes into UTF-16LE mojibake.
             } finally {
                 CredFree(credPtr);
             }
         }
 
         public static bool Write(string target, string username, string secret) {
-            byte[] bytes = Encoding.UTF8.GetBytes(secret);
+            byte[] bytes = new UTF8Encoding(false).GetBytes(secret);
             IntPtr secretPtr = Marshal.AllocHGlobal(bytes.Length);
             try {
                 Marshal.Copy(bytes, 0, secretPtr, bytes.Length);
@@ -108,12 +108,13 @@ if (!(Test-Path $AccountsDir)) {
 function Get-Manifest {
     if (Test-Path $ManifestPath) {
         try {
-            return Get-Content $ManifestPath -Raw | ConvertFrom-Json
+            $obj = Get-Content $ManifestPath -Raw | ConvertFrom-Json
+            if ($obj) { return $obj }
         } catch {
-            return @{}
+            return [PSCustomObject]@{}
         }
     }
-    return @{}
+    return [PSCustomObject]@{}
 }
 
 function Save-Manifest($manifest) {
@@ -121,16 +122,22 @@ function Save-Manifest($manifest) {
 }
 
 function Get-CurrentToken {
+    $tok = [WinCred]::Read("gemini:antigravity")
+    if ($tok) { return $tok }
     return [WinCred]::Read("gemini")
 }
 
 function Extract-Email($tokenStr) {
-    if (!$tokenStr -or !$tokenStr.StartsWith("go-keyring-base64:")) { return $null }
+    if (!$tokenStr) { return $null }
     try {
-        $b64 = $tokenStr.Substring("go-keyring-base64:".Length)
-        $jsonBytes = [System.Convert]::FromBase64String($b64)
-        $jsonStr = [System.Text.Encoding]::UTF8.GetString($jsonBytes)
+        $jsonStr = $tokenStr.TrimStart([char]0xFEFF).Trim()
+        if ($jsonStr.StartsWith("go-keyring-base64:")) {
+            $b64 = $jsonStr.Substring("go-keyring-base64:".Length)
+            $jsonBytes = [System.Convert]::FromBase64String($b64)
+            $jsonStr = [System.Text.Encoding]::UTF8.GetString($jsonBytes)
+        }
         $data = $jsonStr | ConvertFrom-Json
+        if ($data.id_token_email) { return $data.id_token_email }
         $accessToken = $data.token.access_token
         if ($accessToken) {
             $headers = @{ "Authorization" = "Bearer $accessToken" }
@@ -172,7 +179,7 @@ function Switch-Account($accountKey) {
         return
     }
     $token = Get-Content $tokenFile -Raw
-    $ok = [WinCred]::Write("gemini", "antigravity", $token.Trim())
+    $ok = [WinCred]::Write("gemini:antigravity", "antigravity", $token.Trim())
     if ($ok) {
         Restart-Antigravity
         [System.Windows.Forms.MessageBox]::Show("Successfully switched to $accountKey!`n`nCreated by Rick Sanchez", "Antigravity Switcher", 0, 64) | Out-Null
@@ -215,6 +222,7 @@ function Logout-And-Add {
         if ($res -eq [System.Windows.Forms.DialogResult]::Cancel) { return }
         if ($res -eq [System.Windows.Forms.DialogResult]::Yes) { Save-CurrentAccount }
     }
+    [WinCred]::Delete("gemini:antigravity") | Out-Null
     [WinCred]::Delete("gemini") | Out-Null
     Restart-Antigravity
     [System.Windows.Forms.MessageBox]::Show("Logged out from Antigravity!`n`nAntigravity is reopening. Sign in with your other Gmail, then run Switcher again to save it!", "Notice", 0, 64) | Out-Null
@@ -234,11 +242,15 @@ $OAuthClientId = -join ($CidCodes | ForEach-Object { [char]$_ })
 $OAuthClientSecret = -join ($SecCodes | ForEach-Object { [char]$_ })
 
 function Get-AntigravityUsage($tokenStr) {
-    if (-not $tokenStr -or -not $tokenStr.StartsWith("go-keyring-base64:")) { return $null }
+    if (-not $tokenStr) { return $null }
     try {
-        $rawB64 = $tokenStr.Substring("go-keyring-base64:".Length)
-        $bytes = [System.Convert]::FromBase64String($rawB64)
-        $json = [System.Text.Encoding]::UTF8.GetString($bytes) | ConvertFrom-Json
+        $jsonStr = $tokenStr.TrimStart([char]0xFEFF).Trim()
+        if ($jsonStr.StartsWith("go-keyring-base64:")) {
+            $rawB64 = $jsonStr.Substring("go-keyring-base64:".Length)
+            $bytes = [System.Convert]::FromBase64String($rawB64)
+            $jsonStr = [System.Text.Encoding]::UTF8.GetString($bytes)
+        }
+        $json = $jsonStr | ConvertFrom-Json
         $token = $json.token
         $accessToken = $token.access_token
         $refreshToken = $token.refresh_token
@@ -251,7 +263,7 @@ function Get-AntigravityUsage($tokenStr) {
 
         $modelsData = $null
         try {
-            $modelsData = Invoke-RestMethod -Uri "https://daily-cloudcode-pa.googleapis.com/v1internal:fetchAvailableModels" -Method Post -Headers $headers -Body "{}" -TimeoutSec 5
+            $modelsData = Invoke-RestMethod -Uri "https://daily-cloudcode-pa.googleapis.com/v1internal:fetchAvailableModels" -Method Post -Headers $headers -Body '{"project":"aicode-consumers"}' -TimeoutSec 5
         } catch {
             if ($refreshToken) {
                 try {
@@ -259,7 +271,7 @@ function Get-AntigravityUsage($tokenStr) {
                     $rfResp = Invoke-RestMethod -Uri "https://oauth2.googleapis.com/token" -Method Post -Body $body -ContentType "application/x-www-form-urlencoded" -TimeoutSec 5
                     $accessToken = $rfResp.access_token
                     $headers["Authorization"] = "Bearer $accessToken"
-                    $modelsData = Invoke-RestMethod -Uri "https://daily-cloudcode-pa.googleapis.com/v1internal:fetchAvailableModels" -Method Post -Headers $headers -Body "{}" -TimeoutSec 5
+                    $modelsData = Invoke-RestMethod -Uri "https://daily-cloudcode-pa.googleapis.com/v1internal:fetchAvailableModels" -Method Post -Headers $headers -Body '{"project":"aicode-consumers"}' -TimeoutSec 5
                 } catch {}
             }
         }
@@ -355,7 +367,7 @@ if ($List) {
     foreach ($prop in $manifest.PSObject.Properties) {
         $active = ""
         $tf = $prop.Value.token_file
-        if ($curr -and (Test-Path $tf) -and ((Get-Content $tf -Raw).Trim() -eq $curr.Trim())) {
+        if ($curr -and $tf -and (Test-Path $tf) -and ((Get-Content $tf -Raw).Trim() -eq $curr.Trim())) {
             $active = " [ACTIVE]"
         }
         Write-Host " • $($prop.Name)$active (Saved: $($prop.Value.saved_at))"
