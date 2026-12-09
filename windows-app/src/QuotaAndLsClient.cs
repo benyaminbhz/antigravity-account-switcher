@@ -92,6 +92,19 @@ namespace AntigravitySwitcher
         }
     }
 
+    public class TaskTokenUsageItem
+    {
+        public int TaskNumber { get; set; }
+        public string Title { get; set; }
+        public int CallCount { get; set; }
+        public long FreshInputTokens { get; set; }
+        public long OutputTokens { get; set; }
+        public long CacheReadTokens { get; set; }
+        public long NewTokensUsed { get { return FreshInputTokens + OutputTokens; } }
+        public long EndContextTokens { get; set; }
+        public long ContextDeltaTokens { get; set; }
+    }
+
     public class ContextWindowTelemetry
     {
         public bool Connected { get; set; }
@@ -100,6 +113,7 @@ namespace AntigravitySwitcher
         public string CascadeId { get; set; }
         public string ConversationTitle { get; set; }
         public bool IsRunning { get; set; }
+        public int StepCount { get; set; }
         public string ModelId { get; set; }
         public string ModelDisplayName { get; set; }
         public long InputTokens { get; set; }
@@ -127,12 +141,15 @@ namespace AntigravitySwitcher
         }
         public double TimeToFirstTokenSeconds { get; set; }
         public double StreamingDurationSeconds { get; set; }
+        public string AutoCompactNotice { get; set; }
         public List<ConversationSummaryItem> Conversations { get; set; }
+        public List<TaskTokenUsageItem> Tasks { get; set; }
         public DateTime UpdatedAt { get; set; }
 
         public ContextWindowTelemetry()
         {
             Conversations = new List<ConversationSummaryItem>();
+            Tasks = new List<TaskTokenUsageItem>();
             ContextLimitTokens = 1000000;
         }
     }
@@ -707,6 +724,7 @@ namespace AntigravitySwitcher
                 telemetry.CascadeId = target.CascadeId;
                 telemetry.ConversationTitle = string.IsNullOrWhiteSpace(target.Title) ? "(Untitled conversation)" : target.Title;
                 telemetry.IsRunning = target.IsRunning;
+                telemetry.StepCount = target.StepCount;
 
                 var metaRoot = await CallLsRpcAsync(
                     daemon,
@@ -765,12 +783,217 @@ namespace AntigravitySwitcher
                     telemetry.ModelDisplayName = "No usage yet";
                     telemetry.StatusMessage = "No model turns recorded yet in this conversation";
                 }
+
+                var userTasks = await GetIncrementalUserTasksAsync(daemon, target.CascadeId, target.StepCount).ConfigureAwait(false);
+                telemetry.Tasks = BuildPerTaskBreakdown(userTasks, metaList);
             }
             catch (Exception ex)
             {
                 telemetry.StatusMessage = "Telemetry error: " + ex.Message;
             }
             return telemetry;
+        }
+
+        private class CachedTaskList
+        {
+            public int FetchedCount;
+            public List<KeyValuePair<int, string>> Tasks = new List<KeyValuePair<int, string>>();
+        }
+
+        private static readonly Dictionary<string, CachedTaskList> StepTaskCache = new Dictionary<string, CachedTaskList>(StringComparer.OrdinalIgnoreCase);
+
+        private static string CleanUserPrompt(Dictionary<string, object> step)
+        {
+            if (step == null || !step.ContainsKey("userInput")) return "";
+            var ui = step["userInput"] as Dictionary<string, object>;
+            if (ui == null) return "";
+            string raw = GetStringField(ui, "userResponse");
+            if (string.IsNullOrWhiteSpace(raw) && ui.ContainsKey("items"))
+            {
+                var arr = ui["items"] as object[];
+                if (arr != null)
+                {
+                    var parts = new List<string>();
+                    foreach (var o in arr)
+                    {
+                        var d = o as Dictionary<string, object>;
+                        string t = GetStringField(d, "text");
+                        if (!string.IsNullOrWhiteSpace(t)) parts.Add(t);
+                    }
+                    raw = string.Join(" ", parts);
+                }
+            }
+            if (string.IsNullOrWhiteSpace(raw)) return "";
+
+            int reqStart = raw.IndexOf("<USER_REQUEST>", StringComparison.OrdinalIgnoreCase);
+            int reqEnd = raw.IndexOf("</USER_REQUEST>", StringComparison.OrdinalIgnoreCase);
+            if (reqStart >= 0 && reqEnd > reqStart)
+                raw = raw.Substring(reqStart + 14, reqEnd - (reqStart + 14));
+
+            raw = System.Text.RegularExpressions.Regex.Replace(raw, "<CONTEXT_SUMMARY>[\\s\\S]*?</CONTEXT_SUMMARY>", "", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            raw = System.Text.RegularExpressions.Regex.Replace(raw, "<ADDITIONAL_METADATA>[\\s\\S]*?</ADDITIONAL_METADATA>", "", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            raw = System.Text.RegularExpressions.Regex.Replace(raw, "<SYSTEM_MESSAGE>[\\s\\S]*?</SYSTEM_MESSAGE>", "", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+
+            string firstLine = "";
+            foreach (var line in raw.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries))
+            {
+                string trimmed = line.Trim();
+                if (!string.IsNullOrEmpty(trimmed)) { firstLine = trimmed; break; }
+            }
+            if (firstLine.Length > 72) firstLine = firstLine.Substring(0, 69) + "...";
+            return firstLine;
+        }
+
+        private static async Task<List<KeyValuePair<int, string>>> GetIncrementalUserTasksAsync(DaemonInfo daemon, string cascadeId, int totalSteps)
+        {
+            CachedTaskList cache;
+            lock (StepTaskCache)
+            {
+                if (!StepTaskCache.TryGetValue(cascadeId, out cache) || totalSteps < cache.FetchedCount)
+                {
+                    cache = new CachedTaskList();
+                    StepTaskCache[cascadeId] = cache;
+                }
+            }
+
+            if (totalSteps > cache.FetchedCount)
+            {
+                int offset = cache.FetchedCount;
+                int safety = 0;
+                while (offset < totalSteps && safety < 20)
+                {
+                    safety++;
+                    var res = await CallLsRpcAsync(
+                        daemon,
+                        "exa.language_server_pb.LanguageServerService/GetCascadeTrajectorySteps",
+                        string.Format("{{\"cascadeId\":\"{0}\",\"stepOffset\":{1}}}", cascadeId, offset)).ConfigureAwait(false);
+                    var steps = res != null && res.ContainsKey("steps") ? res["steps"] as object[] : null;
+                    if (steps == null || steps.Length == 0) break;
+
+                    for (int i = 0; i < steps.Length; i++)
+                    {
+                        var s = steps[i] as Dictionary<string, object>;
+                        if (s == null) continue;
+                        if (string.Equals(GetStringField(s, "type"), "CORTEX_STEP_TYPE_USER_INPUT", StringComparison.OrdinalIgnoreCase))
+                        {
+                            string title = CleanUserPrompt(s);
+                            if (!string.IsNullOrWhiteSpace(title))
+                                cache.Tasks.Add(new KeyValuePair<int, string>(offset + i, title));
+                        }
+                    }
+                    offset += steps.Length;
+                    cache.FetchedCount = offset;
+                    if (steps.Length < 50 && offset < totalSteps) break;
+                }
+            }
+
+            return new List<KeyValuePair<int, string>>(cache.Tasks);
+        }
+
+        private static List<TaskTokenUsageItem> BuildPerTaskBreakdown(List<KeyValuePair<int, string>> userTasks, object[] metaList)
+        {
+            var calls = new List<Tuple<int, long, long, long, long>>();
+            if (metaList != null)
+            {
+                foreach (var obj in metaList)
+                {
+                    var g = obj as Dictionary<string, object>;
+                    if (g == null || !g.ContainsKey("chatModel")) continue;
+                    var cm = g["chatModel"] as Dictionary<string, object>;
+                    var usage = cm != null && cm.ContainsKey("usage") ? cm["usage"] as Dictionary<string, object> : null;
+                    if (usage == null) continue;
+
+                    int stepIdx = 0;
+                    var indices = g.ContainsKey("stepIndices") ? g["stepIndices"] as object[] : null;
+                    if (indices != null && indices.Length > 0)
+                        int.TryParse(indices[0].ToString(), out stepIdx);
+
+                    long inp = ParseLongField(usage, "inputTokens");
+                    long cache = ParseLongField(usage, "cacheReadTokens");
+                    long outp = ParseLongField(usage, "outputTokens");
+                    calls.Add(Tuple.Create(stepIdx, inp, cache, outp, inp + cache + outp));
+                }
+            }
+
+            var list = new List<TaskTokenUsageItem>();
+            if (calls.Count == 0) return list;
+
+            var src = (userTasks != null && userTasks.Count > 0)
+                ? userTasks
+                : new List<KeyValuePair<int, string>> { new KeyValuePair<int, string>(0, "Current Conversation") };
+
+            long prevEnd = 0;
+            for (int i = 0; i < src.Count; i++)
+            {
+                int minStep = i == 0 ? 0 : src[i].Key;
+                int maxStep = i + 1 < src.Count ? src[i + 1].Key : int.MaxValue;
+                var matched = calls.Where(c => c.Item1 >= minStep && c.Item1 < maxStep).ToList();
+                if (matched.Count == 0) continue;
+
+                long sumIn = 0, sumOut = 0, sumCache = 0;
+                foreach (var c in matched)
+                {
+                    sumIn += c.Item2;
+                    sumCache += c.Item3;
+                    sumOut += c.Item4;
+                }
+                long endCtx = matched[matched.Count - 1].Item5;
+                long delta = endCtx - prevEnd;
+                prevEnd = endCtx;
+
+                list.Add(new TaskTokenUsageItem
+                {
+                    TaskNumber = i + 1,
+                    Title = src[i].Value,
+                    CallCount = matched.Count,
+                    FreshInputTokens = sumIn,
+                    OutputTokens = sumOut,
+                    CacheReadTokens = sumCache,
+                    EndContextTokens = endCtx,
+                    ContextDeltaTokens = delta
+                });
+            }
+            list.Reverse();
+            return list;
+        }
+
+        public static async Task<string> EvaluateAndRunAutoCompactAsync(ContextWindowTelemetry telemetry)
+        {
+            if (telemetry == null || !telemetry.Connected || string.IsNullOrEmpty(telemetry.CascadeId) || telemetry.IsRunning)
+                return null;
+            if (telemetry.TotalContextTokens <= 0) return null;
+
+            AppSettings settings = AccountStore.LoadSettings();
+            if (!settings.AutoCompactEnabled) return null;
+
+            bool hit = string.Equals(settings.AutoCompactMode, "tokens", StringComparison.OrdinalIgnoreCase)
+                ? telemetry.TotalContextTokens >= settings.AutoCompactThresholdTokens
+                : telemetry.ContextUsedPercent >= settings.AutoCompactThresholdPct;
+            if (!hit) return null;
+
+            if (settings.LastAutoCompactByCascade == null)
+                settings.LastAutoCompactByCascade = new Dictionary<string, AutoCompactRecord>();
+
+            AutoCompactRecord rec;
+            if (settings.LastAutoCompactByCascade.TryGetValue(telemetry.CascadeId, out rec) && rec != null)
+            {
+                DateTimeOffset prevTime;
+                bool timeOk = DateTimeOffset.TryParse(rec.TimestampUtc ?? "", CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out prevTime);
+                if (telemetry.StepCount <= rec.StepCount + 1 || (timeOk && (DateTimeOffset.UtcNow - prevTime).TotalSeconds < 75))
+                    return null;
+            }
+
+            settings.LastAutoCompactByCascade[telemetry.CascadeId] = new AutoCompactRecord
+            {
+                StepCount = telemetry.StepCount,
+                TimestampUtc = DateTimeOffset.UtcNow.ToString("o")
+            };
+            AccountStore.SaveSettings(settings);
+
+            string res = await TriggerCompactAsync(telemetry.CascadeId).ConfigureAwait(false);
+            return res == "OK"
+                ? string.Format("Auto-Compacted at {0:0.0}%", telemetry.ContextUsedPercent)
+                : ("Auto-Compact error: " + res);
         }
 
         public static async Task<string> TriggerCompactAsync(string cascadeId)

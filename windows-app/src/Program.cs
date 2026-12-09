@@ -69,11 +69,12 @@ namespace AntigravitySwitcher
 
                 var telemetry = QuotaAndLsClient.FetchContextTelemetryAsync("", true).GetAwaiter().GetResult();
                 sb.AppendLine(string.Format(
-                    "CONTEXT connected={0} convs={1} active={2} model={3} total={4} limit={5} pct={6:0.0}%",
+                    "CONTEXT connected={0} convs={1} active={2} model={3} total={4} limit={5} pct={6:0.0}% tasks={7}",
                     telemetry.Connected, telemetry.Conversations.Count, telemetry.CascadeId ?? "",
                     telemetry.ModelDisplayName ?? "", telemetry.TotalContextTokens,
-                    telemetry.ContextLimitTokens, telemetry.ContextUsedPercent));
-                if (!telemetry.Connected) exitCode = 3;
+                    telemetry.ContextLimitTokens, telemetry.ContextUsedPercent,
+                    telemetry.Tasks != null ? telemetry.Tasks.Count : 0));
+                if (!telemetry.Connected || telemetry.Tasks == null || telemetry.Tasks.Count == 0) exitCode = 3;
             }
             catch (Exception ex)
             {

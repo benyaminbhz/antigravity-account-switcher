@@ -56,6 +56,14 @@ namespace AntigravitySwitcher
         private TextBlock _ctxSpeedVal;
         private Button _compactNowBtn;
         private TextBlock _compactFeedbackText;
+        private ToggleButton _autoCompactToggleBtn;
+        private Button _acModePctBtn;
+        private Button _acModeTokBtn;
+        private TextBox _acCustomValBox;
+        private StackPanel _acPresetsPanel;
+        private TextBlock _acSummaryText;
+        private StackPanel _perTaskStack;
+        private TextBlock _perTaskCountBadge;
 
         private static readonly Brush BgMain = BrushFrom("#0B0F19");
         private static readonly Brush BgCard = BrushFrom("#131B2E");
@@ -494,8 +502,15 @@ namespace AntigravitySwitcher
             Grid.SetRow(gaugeCard, 2);
             g.Children.Add(gaugeCard);
 
-            // Breakdown 4-card grid
-            var metricsGrid = new Grid { VerticalAlignment = VerticalAlignment.Top };
+            // Breakdown 4-card grid + Auto-Compact + Per-Task Token Usage
+            var contextScroll = new ScrollViewer
+            {
+                VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+                HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled
+            };
+            var contextContentStack = new StackPanel();
+
+            var metricsGrid = new Grid { Margin = new Thickness(0, 0, 0, 12) };
             for (int i = 0; i < 4; i++)
             {
                 metricsGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -506,9 +521,111 @@ namespace AntigravitySwitcher
             _ctxCacheVal = AddMetricBox(metricsGrid, 2, "Cached Read Tokens", "--");
             _ctxOutputVal = AddMetricBox(metricsGrid, 4, "Output / Thinking", "--");
             _ctxSpeedVal = AddMetricBox(metricsGrid, 6, "TTFT / Stream Time", "--");
+            contextContentStack.Children.Add(metricsGrid);
 
-            Grid.SetRow(metricsGrid, 4);
-            g.Children.Add(metricsGrid);
+            // Auto-Compact Card
+            var acCard = MakeCard(14);
+            acCard.Margin = new Thickness(0, 0, 0, 12);
+            var acStack = new StackPanel();
+            var acTop = new Grid();
+            acTop.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            acTop.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            var acTitleStack = new StackPanel();
+            acTitleStack.Children.Add(new TextBlock { Text = "Auto-Compact Threshold", Foreground = TextPrimary, FontSize = 13.5, FontWeight = FontWeights.SemiBold });
+            _acSummaryText = new TextBlock { Text = "Off (manual compact only)", Foreground = TextMuted, FontSize = 11.5, Margin = new Thickness(0, 2, 0, 0) };
+            acTitleStack.Children.Add(_acSummaryText);
+            Grid.SetColumn(acTitleStack, 0);
+            acTop.Children.Add(acTitleStack);
+
+            _autoCompactToggleBtn = MakeTogglePill("Auto-Compact", _settings.AutoCompactEnabled);
+            _autoCompactToggleBtn.Click += (s, e) =>
+            {
+                _settings.AutoCompactEnabled = _autoCompactToggleBtn.IsChecked == true;
+                UpdateToggleVisual(_autoCompactToggleBtn, "Auto-Compact");
+                SaveCurrentSettings();
+                RefreshAutoCompactControls();
+            };
+            Grid.SetColumn(_autoCompactToggleBtn, 1);
+            acTop.Children.Add(_autoCompactToggleBtn);
+            acStack.Children.Add(acTop);
+
+            var acControlsRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 10, 0, 0) };
+            _acModePctBtn = MakeActionButton("% Percent", "#1E293B", "#38BDF8");
+            _acModePctBtn.Margin = new Thickness(0, 0, 6, 0);
+            _acModePctBtn.Click += (s, e) =>
+            {
+                _settings.AutoCompactMode = "pct";
+                SaveCurrentSettings();
+                RefreshAutoCompactControls();
+            };
+            _acModeTokBtn = MakeActionButton("k Tokens", "#1E293B", "#94A3B8");
+            _acModeTokBtn.Margin = new Thickness(0, 0, 12, 0);
+            _acModeTokBtn.Click += (s, e) =>
+            {
+                _settings.AutoCompactMode = "tokens";
+                SaveCurrentSettings();
+                RefreshAutoCompactControls();
+            };
+            acControlsRow.Children.Add(_acModePctBtn);
+            acControlsRow.Children.Add(_acModeTokBtn);
+
+            _acPresetsPanel = new StackPanel { Orientation = Orientation.Horizontal };
+            acControlsRow.Children.Add(_acPresetsPanel);
+
+            _acCustomValBox = new TextBox
+            {
+                Width = 64,
+                Height = 28,
+                FontSize = 12,
+                Padding = new Thickness(6, 4, 6, 4),
+                Margin = new Thickness(10, 0, 6, 0),
+                Background = BgSubCard,
+                Foreground = TextPrimary,
+                BorderBrush = BorderSubtle
+            };
+            var applyBtn = MakeActionButton("Set", "#4F46E5", "#FFFFFF");
+            applyBtn.Click += (s, e) =>
+            {
+                int val;
+                if (!int.TryParse(_acCustomValBox.Text.Trim(), out val)) return;
+                _settings.AutoCompactEnabled = true;
+                _autoCompactToggleBtn.IsChecked = true;
+                UpdateToggleVisual(_autoCompactToggleBtn, "Auto-Compact");
+                if (string.Equals(_settings.AutoCompactMode, "tokens", StringComparison.OrdinalIgnoreCase))
+                    _settings.AutoCompactThresholdTokens = Math.Max(25000, Math.Min(950000, val * 1000));
+                else
+                    _settings.AutoCompactThresholdPct = Math.Max(15, Math.Min(95, val));
+                SaveCurrentSettings();
+                RefreshAutoCompactControls();
+            };
+            acControlsRow.Children.Add(_acCustomValBox);
+            acControlsRow.Children.Add(applyBtn);
+            acStack.Children.Add(acControlsRow);
+            acCard.Child = acStack;
+            contextContentStack.Children.Add(acCard);
+            RefreshAutoCompactControls();
+
+            // Per-Task Token Usage Card
+            var tasksCard = MakeCard(14);
+            var tasksHeader = new Grid { Margin = new Thickness(0, 0, 0, 8) };
+            tasksHeader.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            tasksHeader.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            tasksHeader.Children.Add(new TextBlock { Text = "Per-Task Token Usage", Foreground = TextPrimary, FontSize = 13.5, FontWeight = FontWeights.SemiBold });
+            _perTaskCountBadge = new TextBlock { Text = "0 tasks", Foreground = TextMuted, FontSize = 11.5 };
+            Grid.SetColumn(_perTaskCountBadge, 1);
+            tasksHeader.Children.Add(_perTaskCountBadge);
+
+            var tasksOuter = new StackPanel();
+            tasksOuter.Children.Add(tasksHeader);
+            _perTaskStack = new StackPanel();
+            tasksOuter.Children.Add(_perTaskStack);
+            tasksCard.Child = tasksOuter;
+            contextContentStack.Children.Add(tasksCard);
+
+            contextScroll.Content = contextContentStack;
+            Grid.SetRow(contextScroll, 4);
+            g.Children.Add(contextScroll);
 
             return g;
         }
@@ -1172,10 +1289,142 @@ namespace AntigravitySwitcher
                 _compactNowBtn.IsEnabled = !string.IsNullOrEmpty(t.CascadeId) && !t.IsRunning;
                 if (t.IsRunning)
                     _compactFeedbackText.Text = "Turn is currently running — Compact unlocks as soon as generation finishes.";
+
+                RenderPerTaskList(t.Tasks);
+
+                string autoMsg = await QuotaAndLsClient.EvaluateAndRunAutoCompactAsync(t);
+                if (!string.IsNullOrEmpty(autoMsg))
+                    _compactFeedbackText.Text = autoMsg;
             }
 
             if (_hudWindow != null && _hudWindow.IsVisible)
                 _hudWindow.UpdateTelemetry(t, _settings.ContextMonitorEnabled);
+        }
+
+        private void RefreshAutoCompactControls()
+        {
+            if (_acSummaryText == null) return;
+            bool isTok = string.Equals(_settings.AutoCompactMode, "tokens", StringComparison.OrdinalIgnoreCase);
+
+            _acModePctBtn.Background = BrushFrom(!isTok ? "#0F2942" : "#1E293B");
+            _acModePctBtn.Foreground = BrushFrom(!isTok ? "#38BDF8" : "#94A3B8");
+            _acModeTokBtn.Background = BrushFrom(isTok ? "#0F2942" : "#1E293B");
+            _acModeTokBtn.Foreground = BrushFrom(isTok ? "#38BDF8" : "#94A3B8");
+
+            _acSummaryText.Text = _settings.AutoCompactEnabled
+                ? (isTok
+                    ? string.Format("Active — auto-compacts at {0:N0}k tokens", _settings.AutoCompactThresholdTokens / 1000)
+                    : string.Format("Active — auto-compacts at {0}% context", _settings.AutoCompactThresholdPct))
+                : "Off (manual compact only)";
+
+            _acCustomValBox.Text = isTok
+                ? (_settings.AutoCompactThresholdTokens / 1000).ToString()
+                : _settings.AutoCompactThresholdPct.ToString();
+
+            _acPresetsPanel.Children.Clear();
+            int[] presets = isTok ? new[] { 100, 150, 200, 300, 500 } : new[] { 30, 45, 60, 75, 85 };
+            foreach (int p in presets)
+            {
+                bool active = isTok ? ((_settings.AutoCompactThresholdTokens / 1000) == p) : (_settings.AutoCompactThresholdPct == p);
+                var b = MakeActionButton(isTok ? (p + "k") : (p + "%"), active ? "#0284C7" : "#1E293B", active ? "#FFFFFF" : "#94A3B8");
+                b.Margin = new Thickness(0, 0, 5, 0);
+                int val = p;
+                b.Click += (s, e) =>
+                {
+                    _settings.AutoCompactEnabled = true;
+                    _autoCompactToggleBtn.IsChecked = true;
+                    UpdateToggleVisual(_autoCompactToggleBtn, "Auto-Compact");
+                    if (isTok) _settings.AutoCompactThresholdTokens = val * 1000;
+                    else _settings.AutoCompactThresholdPct = val;
+                    SaveCurrentSettings();
+                    RefreshAutoCompactControls();
+                };
+                _acPresetsPanel.Children.Add(b);
+            }
+        }
+
+        private static string FormatCompactK(long tokens)
+        {
+            if (Math.Abs(tokens) >= 1000000) return string.Format("{0:0.00}M", tokens / 1000000.0);
+            if (Math.Abs(tokens) >= 1000) return string.Format("{0:0.0}k", tokens / 1000.0);
+            return tokens.ToString();
+        }
+
+        private void RenderPerTaskList(List<TaskTokenUsageItem> tasks)
+        {
+            if (_perTaskStack == null) return;
+            _perTaskStack.Children.Clear();
+            int count = tasks != null ? tasks.Count : 0;
+            _perTaskCountBadge.Text = count + " task(s)";
+            if (count == 0)
+            {
+                _perTaskStack.Children.Add(new TextBlock { Text = "No user tasks recorded yet.", Foreground = TextMuted, FontSize = 12 });
+                return;
+            }
+
+            long maxNew = Math.Max(1, tasks.Max(t => t.NewTokensUsed));
+            foreach (var t in tasks)
+            {
+                var rowBox = new Border
+                {
+                    Background = BgSubCard,
+                    BorderBrush = BorderSubtle,
+                    BorderThickness = new Thickness(1),
+                    CornerRadius = new CornerRadius(8),
+                    Padding = new Thickness(10, 8, 10, 8),
+                    Margin = new Thickness(0, 0, 0, 6)
+                };
+                var sp = new StackPanel();
+                var top = new Grid();
+                top.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                top.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+                top.Children.Add(new TextBlock
+                {
+                    Text = string.Format("#{0}  {1}", t.TaskNumber, t.Title),
+                    Foreground = TextPrimary,
+                    FontSize = 12,
+                    FontWeight = FontWeights.SemiBold,
+                    TextTrimming = TextTrimming.CharacterEllipsis
+                });
+
+                bool isNeg = t.ContextDeltaTokens < 0;
+                var deltaBadge = new TextBlock
+                {
+                    Text = isNeg ? ("Compacted " + FormatCompactK(t.ContextDeltaTokens)) : ("+" + FormatCompactK(t.ContextDeltaTokens) + " ctx"),
+                    Foreground = isNeg ? StatusGreen : AccentBlue,
+                    FontSize = 11.5,
+                    FontWeight = FontWeights.Bold,
+                    Margin = new Thickness(10, 0, 0, 0)
+                };
+                Grid.SetColumn(deltaBadge, 1);
+                top.Children.Add(deltaBadge);
+                sp.Children.Add(top);
+
+                sp.Children.Add(new TextBlock
+                {
+                    Text = string.Format("New: {0} (In {1} + Out {2})  •  Cache: {3}  •  {4} call(s)",
+                        FormatCompactK(t.NewTokensUsed), FormatCompactK(t.FreshInputTokens),
+                        FormatCompactK(t.OutputTokens), FormatCompactK(t.CacheReadTokens), t.CallCount),
+                    Foreground = TextMuted,
+                    FontSize = 11,
+                    Margin = new Thickness(0, 3, 0, 5)
+                });
+
+                var track = new Grid { Height = 4 };
+                track.Children.Add(new Border { Background = BrushFrom("#1E293B"), CornerRadius = new CornerRadius(2) });
+                track.Children.Add(new Border
+                {
+                    Background = AccentIndigo,
+                    CornerRadius = new CornerRadius(2),
+                    HorizontalAlignment = HorizontalAlignment.Left,
+                    Width = Math.Max(8, 760.0 * ((double)t.NewTokensUsed / maxNew))
+                });
+                sp.Children.Add(track);
+
+                rowBox.Child = sp;
+                _perTaskStack.Children.Add(rowBox);
+            }
         }
 
         private async Task HandleCompactTriggeredAsync()

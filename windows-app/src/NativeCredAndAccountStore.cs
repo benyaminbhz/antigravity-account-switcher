@@ -23,6 +23,12 @@ namespace AntigravitySwitcher
         public bool IsActive { get; set; }
     }
 
+    public class AutoCompactRecord
+    {
+        public int StepCount { get; set; }
+        public string TimestampUtc { get; set; }
+    }
+
     public class AppSettings
     {
         public bool ContextMonitorEnabled { get; set; }
@@ -32,6 +38,11 @@ namespace AntigravitySwitcher
         public string SelectedCascadeId { get; set; }
         public bool AutoFollowConversation { get; set; }
         public bool InAppOverlayMode { get; set; }
+        public bool AutoCompactEnabled { get; set; }
+        public string AutoCompactMode { get; set; }
+        public int AutoCompactThresholdPct { get; set; }
+        public int AutoCompactThresholdTokens { get; set; }
+        public Dictionary<string, AutoCompactRecord> LastAutoCompactByCascade { get; set; }
 
         public AppSettings()
         {
@@ -42,6 +53,11 @@ namespace AntigravitySwitcher
             SelectedCascadeId = "";
             AutoFollowConversation = true;
             InAppOverlayMode = true;
+            AutoCompactEnabled = false;
+            AutoCompactMode = "pct";
+            AutoCompactThresholdPct = 60;
+            AutoCompactThresholdTokens = 250000;
+            LastAutoCompactByCascade = new Dictionary<string, AutoCompactRecord>();
         }
     }
 

@@ -1,14 +1,815 @@
-#!/usr/bin/env node
-import{createHash as N,randomBytes as k}from"node:crypto";import{execFileSync as R}from"node:child_process";import{closeSync as G,fstatSync as V,existsSync as g,lstatSync as D,openSync as M,readFileSync as j,realpathSync as w,rmSync as O,writeFileSync as $}from"node:fs";import{createRequire as C}from"node:module";import{dirname as F,join as h,resolve as p}from"node:path";import{fileURLToPath as L}from"node:url";const Y=process.emitWarning.bind(process);process.emitWarning=(e,...t)=>{const o=typeof t[0]=="string"?t[0]:t[0]&&typeof t[0]=="object"?t[0].type:void 0,r=e&&typeof e=="object"?e.name:void 0;if(!(o==="ExperimentalWarning"||r==="ExperimentalWarning"))return Y(e,...t)};const m=L(import.meta.url),y=F(m),T=C(import.meta.url);function E(e){if(!g(e))return null;try{return JSON.parse(j(e,"utf8").replace(/^\uFEFF/,""))}catch{return null}}function B(e=y){const t=[p(e,"..","..","plugin.json"),p(e,"runtime","package.json"),p(e,"..","..","..","package.json")];for(const o of t){const r=E(o);if(r&&typeof r.version=="string"&&r.version.trim())return r.version.trim()}return"1.18.3"}function _(e=y){const t=[{dir:p(e,"runtime","out","app"),layout:"packaged"},{dir:p(e,"..","..","..","dist-stage","app"),layout:"dist-stage"},{dir:p(e,"..","..","out","app"),layout:"dev-out"},{dir:p(e,"..","..","..","out","app"),layout:"dev-out"}];for(const o of t){const r=h(o.dir,"sidecar-server.js"),l=h(o.dir,"sidecar-runtime.js");if(g(r)||g(l)){const n=o.layout==="packaged"?E(p(e,"runtime","package.json")):null,i=g(h(o.dir,"sidecar-bundle.js"))||o.layout==="dist-stage"||!!(n&&n.bundled===!0);return{layout:o.layout,isBundled:i,serverPath:g(r)?r:null,runtimePath:g(l)?l:null,buildId:n&&typeof n.buildId=="string"?n.buildId:null}}}return{layout:"missing",isBundled:!1,serverPath:null,runtimePath:null,buildId:null}}function W(e=_()){if(!e.serverPath)throw new Error("Compiled sidecar server runtime not found (missing sidecar-server.js). Run `npm run build:bundles` or `node scripts/package-app-plugin.mjs` first.");const t=T(e.serverPath);if(!t||typeof t!="object")throw new Error(`Invalid sidecar-server module loaded from ${e.serverPath}.`);return t}function U(e,t){if(!e||typeof e!="object")throw new Error(`Real sidecar runtime (${t}) returned an invalid provider object. Refusing to start an empty fallback shell.`);if(e.isFallback===!0)throw new Error(`Sidecar runtime (${t}) returned a fallback shell provider. Refusing to run silently without the real telemetry provider.`);const r=["renderHtml","getSnapshot","handleAction","pollNow","getState"].filter(l=>typeof e[l]!="function");if(r.length>0)throw new Error(`Sidecar runtime (${t}) failed positive real-provider verification (missing methods: ${r.join(", ")}). Refusing to run an empty fallback shell.`);return e}async function q(e,t,o=y){if(!e||!e.runtimePath)throw new Error("Missing real sidecar runtime provider (sidecar-runtime.js). Refusing to silently start an empty fallback shell. Run `npm run build:bundles` or reinstall Antigravity Context Monitor.");let r;try{r=T(e.runtimePath)}catch(i){const a=i instanceof Error?i.message:String(i);throw new Error(`Failed to load real sidecar runtime (${e.runtimePath}): ${a}. Refusing to fall back to an empty shell.`)}if(!r||typeof r!="object")throw new Error(`Sidecar runtime (${e.runtimePath}) did not export a module object. Refusing to fall back to an empty shell.`);if(e.isBundled&&r.ACM_REAL_PROVIDER!==!0)throw new Error(`Bundled sidecar runtime (${e.runtimePath}) failed positive identification (expected export ACM_REAL_PROVIDER === true). Refusing to fall back to an empty shell.`);if(r.ACM_REAL_PROVIDER===!1)throw new Error(`Sidecar runtime (${e.runtimePath}) explicitly reported ACM_REAL_PROVIDER === false. Refusing to start.`);const l=r.createSidecarRuntimeProvider||r.createSidecarProvider||(typeof r.default=="function"?r.default:null);if(typeof l!="function")throw new Error(`Sidecar runtime (${e.runtimePath}) does not export createSidecarRuntimeProvider. Refusing to fall back to an empty shell.`);let n;try{n=await l({version:t,statePath:process.env.ANTIGRAVITY_CONTEXT_MONITOR_STATE_PATH||void 0,brainDir:process.env.ANTIGRAVITY_BRAIN_DIR||void 0,dataDir:process.env.ANTIGRAVITY_DATA_DIR||void 0,pluginRoot:p(o,"..",".."),targetPluginDir:process.env.ANTIGRAVITY_PLUGIN_DIR||void 0,cliDataDir:process.env.ANTIGRAVITY_CLI_DATA_DIR||void 0})}catch(i){const a=i instanceof Error?i.message:String(i);throw new Error(`Failed to initialize real sidecar runtime provider (${e.runtimePath}): ${a}. Refusing to fall back to an empty shell.`)}return U(n,e.runtimePath)}function b(e){const t=String(e??"").trim();if(!/^\d+$/.test(t))return null;const o=Number(t);return!Number.isInteger(o)||o<0||o>65535?null:o}function A(e){const t=String(e??"").trim();return!t||t.includes("\0")||/[\r\n]/.test(t)?null:p(t)}function H(e){let t=null,o=!1,r=null,l=!1,n=null;for(let i=0;i<e.length;i++){const a=e[i];if(a==="--help"||a==="-h")l=!0;else if(a==="--standalone-port"){if(i+1>=e.length){n="Missing port value for --standalone-port (expected integer 0..65535).";break}const s=e[++i],u=b(s);if(u===null){n=`Invalid --standalone-port value "${s}" (expected integer 0..65535).`;break}t=u}else if(a.startsWith("--standalone-port=")){const s=a.slice(18),u=b(s);if(u===null){n=`Invalid --standalone-port value "${s}" (expected integer 0..65535).`;break}t=u}else if(a==="--pairing-file"){if(i+1>=e.length){n="Missing path value for --pairing-file.";break}const s=A(e[++i]);if(s===null){n="Invalid --pairing-file path.";break}r=s}else if(a.startsWith("--pairing-file=")){const s=A(a.slice(15));if(s===null){n="Invalid --pairing-file path.";break}r=s}else if(a==="--print-url")o=!0;else{n=`Unknown option: ${a}`;break}}if(!r&&typeof process.env.ANTIGRAVITY_STANDALONE_PAIRING_FILE=="string"&&process.env.ANTIGRAVITY_STANDALONE_PAIRING_FILE.trim()){const i=A(process.env.ANTIGRAVITY_STANDALONE_PAIRING_FILE);i===null?n="Invalid ANTIGRAVITY_STANDALONE_PAIRING_FILE path.":r=i}return{standalonePort:t,printUrl:o,pairingFile:r,help:l,error:n}}function S(){return["Usage:","  1. Antigravity App Sidecar mode (default when launched by Antigravity App):","     Requires ANTIGRAVITY_SIDECAR_WEB_PORT, ANTIGRAVITY_LS_ADDRESS, and ANTIGRAVITY_CSRF_TOKEN.","  2. Explicit standalone loopback mode (local debugging / headless testing):","     node main.mjs --standalone-port=<port|0> [--print-url] [--pairing-file=<path>]","","Notes:","  - Standalone mode requires an explicit --standalone-port=<0..65535> flag (never silently binds a default port).","  - Long-lived bearer/API credentials are NEVER printed to stdout, stderr, or URLs.","  - Pass --pairing-file=<path> (new file, mode 0600) to receive a single-use bootstrap pairing code privately."].join(`
-`)}async function J(e,t,o,r){const{SidecarApp:l,Response:n}=await import("sidecar_sdk"),i=new l,a=e.createSidecarHandler(t,{version:o,isSidecarEnv:!0,buildId:r});i.page("/",async()=>{const d=await a.renderPage("aux","/",void 0,"sdk",!0);return new n(d.body,{contentType:d.contentType,status:d.status,headers:d.headers})}),i.page("/full",async()=>{const d=await a.renderPage("sidebar","/full",void 0,"sdk",!0);return new n(d.body,{contentType:d.contentType,status:d.status,headers:d.headers})}),i.api("/api/health",()=>a.getHealth(),"GET"),i.api("/api/snapshot",async d=>{const c=await a.handleSnapshotQuery(d||{},void 0,{transport:"sdk",authScope:"sdk",authSubject:"sdk"});return c.status===304?new n("",{contentType:"application/json; charset=utf-8",status:304,headers:c.headers}):new n(JSON.stringify(c.body),{contentType:"application/json; charset=utf-8",status:c.status,headers:c.headers})},"GET"),i.api("/api/action",async d=>{const c=await a.handleActionPayload(d,{transport:"sdk",authScope:"sdk",authSubject:"sdk"});return new n(JSON.stringify(c.body),{contentType:"application/json; charset=utf-8",status:c.status})},"POST");let s=!1;const u=async()=>{if(!s){s=!0;try{await t.dispose?.()}catch{}try{await i.close()}catch{}process.exit(0)}};process.once("SIGINT",()=>{u()}),process.once("SIGTERM",()=>{u()}),await i.run()}const P=6e4;function K(e,t){const o=M(e,"wx",384),r=V(o,{bigint:!0}),l=()=>{try{const n=D(e,{bigint:!0});n.dev===r.dev&&n.ino===r.ino&&O(e)}catch{}};try{if(process.platform==="win32"){const n=h(process.env.SystemRoot||"C:\\Windows","System32"),i={encoding:"utf8",timeout:5e3,windowsHide:!0,stdio:["ignore","pipe","pipe"]},a=R(h(n,"whoami.exe"),["/user","/fo","csv","/nh"],i),s=/"(S-1-(?:[0-9]+-)*[0-9]+)"\s*$/i.exec(a)?.[1];if(!s)throw new Error("Could not identify the current Windows user for private pairing");R(h(n,"icacls.exe"),[e,"/inheritance:r","/grant:r","*"+s+":F"],i)}return $(o,JSON.stringify(t,null,2)+`
-`,{encoding:"utf8"}),l}catch(n){throw l(),n}finally{G(o)}}function z(e){const t=k(32).toString("hex"),o=Date.now();return{mode:"one-time-exchange",code:t,codeSha256:N("sha256").update(t,"utf8").digest("hex"),singleUse:!0,ttlMs:P,expiresAtMs:o+P,exchangeEndpoint:"/api/auth/pair",deliveryChannel:e}}async function Q(e,t,o,r,l,n,i){const a=z(n?"private-file":"in-memory"),s=e.startStandaloneServer||e.startSidecarServer;if(typeof s!="function")throw new Error("Compiled sidecar-server module does not export startStandaloneServer.");let u;const d=()=>{u?.(),u=void 0},c=await s(t,{port:r,host:"127.0.0.1",version:o,buildId:i,standaloneAuth:{requirePairing:!0,unpairedShellOnly:!0,bootstrapPairing:a,onPairingConsumed:d}});if(n){const f=c&&typeof c.bootstrapPairing=="object"&&c.bootstrapPairing?c.bootstrapPairing:a,x=typeof f.code=="string"&&f.code?f.code:a.code;u=K(n,{url:c.url,pairingCode:x,exchangeEndpoint:f.exchangeEndpoint||"/api/auth/pair",singleUse:!0,expiresAtMs:typeof f.expiresAtMs=="number"?f.expiresAtMs:a.expiresAtMs})}l?process.stdout.write(`${c.url}
-`):process.stdout.write(`[context_monitor] standalone listening on ${c.url}
-`);let v=!1;const I=async()=>{if(!v){v=!0,d();try{await c.close()}catch{}process.exit(0)}};process.once("SIGINT",()=>{I()}),process.once("SIGTERM",()=>{I()})}async function X(){const{standalonePort:e,printUrl:t,pairingFile:o,help:r,error:l}=H(process.argv.slice(2));r&&(process.stdout.write(`${S()}
-`),process.exit(0)),l&&(process.stderr.write(`[context_monitor] ${l}
+import http from 'node:http';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 
-${S()}
-`),process.exit(1));const n=!!(process.env.ANTIGRAVITY_SIDECAR_WEB_PORT&&process.env.ANTIGRAVITY_LS_ADDRESS&&process.env.ANTIGRAVITY_CSRF_TOKEN);e===null&&!n&&(process.stderr.write(`[context_monitor] Missing Antigravity Sidecar environment variables (ANTIGRAVITY_SIDECAR_WEB_PORT, ANTIGRAVITY_LS_ADDRESS, ANTIGRAVITY_CSRF_TOKEN).
-Refusing to silently bind a standalone port. Pass --standalone-port=<port|0> explicitly to start in standalone mode.
+const SETTINGS_DIR = path.join(os.homedir(), '.gemini', 'accounts');
+const SETTINGS_PATH = path.join(SETTINGS_DIR, 'settings.json');
+const DAEMON_DIR = path.join(os.homedir(), '.gemini', 'antigravity', 'daemon');
 
-${S()}
-`),process.exit(1));const i=B(),a=_(),s=W(a),u=await q(a,i);e===null&&n?await J(s,u,i,a.buildId):await Q(s,u,i,e,t,o,a.buildId)}function Z(){if(!process.argv[1])return!1;try{return w(p(process.argv[1]))===w(m)}catch{return p(process.argv[1])===m}}Z()&&X().catch(e=>{const t=e instanceof Error?e.message:String(e);console.error(`[context_monitor] fatal startup error: ${t}`),process.exit(1)});export{U as assertVerifiedRealProvider,q as loadRealProvider,W as loadServerModule,B as readPluginVersion,_ as resolveRuntimeModulePaths};
+const DEFAULT_SETTINGS = {
+  ContextMonitorEnabled: true,
+  FloatingHudVisible: false,
+  HudLeft: -1,
+  HudTop: -1,
+  SelectedCascadeId: '',
+  AutoFollowConversation: true,
+  InAppOverlayMode: true,
+  AutoCompactEnabled: false,
+  AutoCompactMode: 'pct',
+  AutoCompactThresholdPct: 60,
+  AutoCompactThresholdTokens: 250000,
+  LastAutoCompactByCascade: {}
+};
+
+// Incremental per-cascade cache of user-input tasks: cascadeId -> { fetchedCount, userTasks: [{ stepIndex, title }] }
+const stepCache = new Map();
+
+function readSettings() {
+  try {
+    if (!fs.existsSync(SETTINGS_PATH)) return { ...DEFAULT_SETTINGS, LastAutoCompactByCascade: {} };
+    const raw = fs.readFileSync(SETTINGS_PATH, 'utf8').replace(/^\uFEFF/, '');
+    const parsed = JSON.parse(raw);
+    return {
+      ...DEFAULT_SETTINGS,
+      ...parsed,
+      LastAutoCompactByCascade: {
+        ...(DEFAULT_SETTINGS.LastAutoCompactByCascade),
+        ...(parsed && typeof parsed.LastAutoCompactByCascade === 'object' && parsed.LastAutoCompactByCascade ? parsed.LastAutoCompactByCascade : {})
+      }
+    };
+  } catch {
+    return { ...DEFAULT_SETTINGS, LastAutoCompactByCascade: {} };
+  }
+}
+
+function writeSettings(next) {
+  try {
+    if (!fs.existsSync(SETTINGS_DIR)) fs.mkdirSync(SETTINGS_DIR, { recursive: true });
+    const tmp = `${SETTINGS_PATH}.tmp.${process.pid}`;
+    fs.writeFileSync(tmp, JSON.stringify(next, null, 2), 'utf8');
+    fs.renameSync(tmp, SETTINGS_PATH);
+  } catch {}
+}
+
+function updateSettings(patch) {
+  const cur = readSettings();
+  const next = { ...cur };
+  if (typeof patch.AutoCompactEnabled === 'boolean') next.AutoCompactEnabled = patch.AutoCompactEnabled;
+  if (patch.AutoCompactMode === 'pct' || patch.AutoCompactMode === 'tokens') next.AutoCompactMode = patch.AutoCompactMode;
+  if (Number.isFinite(Number(patch.AutoCompactThresholdPct))) {
+    next.AutoCompactThresholdPct = Math.max(15, Math.min(95, Math.round(Number(patch.AutoCompactThresholdPct))));
+  }
+  if (Number.isFinite(Number(patch.AutoCompactThresholdTokens))) {
+    next.AutoCompactThresholdTokens = Math.max(25000, Math.min(950000, Math.round(Number(patch.AutoCompactThresholdTokens))));
+  }
+  if (typeof patch.AutoFollowConversation === 'boolean') next.AutoFollowConversation = patch.AutoFollowConversation;
+  if (typeof patch.SelectedCascadeId === 'string') next.SelectedCascadeId = patch.SelectedCascadeId;
+  writeSettings(next);
+  return next;
+}
+
+function discoverLs() {
+  const envAddr = process.env.ANTIGRAVITY_LS_ADDRESS || '';
+  const envCsrf = process.env.ANTIGRAVITY_CSRF_TOKEN || '';
+  if (envAddr && envCsrf) {
+    const parts = envAddr.split(':');
+    const port = Number(parts[parts.length - 1]) || 0;
+    if (port > 0) return { port, csrf: envCsrf };
+  }
+  try {
+    if (!fs.existsSync(DAEMON_DIR)) return null;
+    const files = fs.readdirSync(DAEMON_DIR)
+      .filter(f => /^hub_.*\.json$/i.test(f))
+      .map(f => ({ p: path.join(DAEMON_DIR, f), t: fs.statSync(path.join(DAEMON_DIR, f)).mtimeMs }))
+      .sort((a, b) => b.t - a.t);
+    for (const f of files) {
+      try {
+        const d = JSON.parse(fs.readFileSync(f.p, 'utf8').replace(/^\uFEFF/, ''));
+        if (d.httpPort && d.csrfToken && d.pid) {
+          try {
+            process.kill(d.pid, 0);
+            return { port: d.httpPort, csrf: d.csrfToken };
+          } catch {}
+        }
+      } catch {}
+    }
+  } catch {}
+  return null;
+}
+
+function lsRpc(ls, method, body) {
+  return new Promise((resolve, reject) => {
+    const payload = Buffer.from(JSON.stringify(body || {}), 'utf8');
+    const req = http.request({
+      hostname: '127.0.0.1',
+      port: ls.port,
+      path: `/exa.language_server_pb.LanguageServerService/${method}`,
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Connect-Protocol-Version': '1',
+        'x-codeium-csrf-token': ls.csrf,
+        'Content-Length': payload.length
+      }
+    }, res => {
+      const chunks = [];
+      res.on('data', c => chunks.push(c));
+      res.on('end', () => {
+        const txt = Buffer.concat(chunks).toString('utf8');
+        if (res.statusCode < 200 || res.statusCode >= 300) {
+          return reject(new Error(`LS HTTP ${res.statusCode}: ${txt.slice(0, 200)}`));
+        }
+        try {
+          resolve(txt ? JSON.parse(txt) : {});
+        } catch (e) {
+          reject(e);
+        }
+      });
+    });
+    req.on('error', reject);
+    req.setTimeout(8000, () => req.destroy(new Error('LS timeout')));
+    req.write(payload);
+    req.end();
+  });
+}
+
+function cleanUserPromptText(step) {
+  const ui = step && step.userInput;
+  if (!ui) return '';
+  let raw = '';
+  if (typeof ui.userResponse === 'string' && ui.userResponse.trim()) {
+    raw = ui.userResponse;
+  } else if (Array.isArray(ui.items)) {
+    raw = ui.items.map(it => (it && typeof it.text === 'string' ? it.text : '')).filter(Boolean).join(' ');
+  }
+  if (!raw) return '';
+  const m = raw.match(/<USER_REQUEST>\s*([\s\S]*?)\s*<\/USER_REQUEST>/i);
+  if (m && m[1]) raw = m[1];
+  raw = raw
+    .replace(/<CONTEXT_SUMMARY>[\s\S]*?<\/CONTEXT_SUMMARY>/gi, '')
+    .replace(/<ADDITIONAL_METADATA>[\s\S]*?<\/ADDITIONAL_METADATA>/gi, '')
+    .replace(/<SYSTEM_MESSAGE>[\s\S]*?<\/SYSTEM_MESSAGE>/gi, '')
+    .trim();
+  const firstLine = (raw.split(/\r?\n/).map(s => s.trim()).find(Boolean) || '').replace(/\s+/g, ' ');
+  return firstLine.length > 72 ? firstLine.slice(0, 69) + '...' : firstLine;
+}
+
+async function getIncrementalUserTasks(ls, cascadeId, totalSteps) {
+  let cache = stepCache.get(cascadeId);
+  if (!cache || totalSteps < cache.fetchedCount) {
+    cache = { fetchedCount: 0, userTasks: [] };
+    stepCache.set(cascadeId, cache);
+  }
+  if (totalSteps > cache.fetchedCount) {
+    let offset = cache.fetchedCount;
+    let safety = 0;
+    while (offset < totalSteps && safety < 20) {
+      safety++;
+      const res = await lsRpc(ls, 'GetCascadeTrajectorySteps', {
+        cascadeId,
+        stepOffset: offset
+      });
+      const steps = Array.isArray(res.steps) ? res.steps : [];
+      if (steps.length === 0) break;
+      for (let i = 0; i < steps.length; i++) {
+        const s = steps[i];
+        const absIdx = offset + i;
+        if (s && s.type === 'CORTEX_STEP_TYPE_USER_INPUT') {
+          const title = cleanUserPromptText(s);
+          if (title) {
+            cache.userTasks.push({ stepIndex: absIdx, title });
+          }
+        }
+      }
+      offset += steps.length;
+      cache.fetchedCount = offset;
+      if (steps.length < 50 && offset < totalSteps) break;
+    }
+  }
+  return cache.userTasks;
+}
+
+function buildPerTaskBreakdown(userTasks, generatorMetadata) {
+  const calls = [];
+  for (const g of generatorMetadata || []) {
+    const cm = g && g.chatModel;
+    const u = cm && cm.usage;
+    if (!u) continue;
+    const indices = Array.isArray(g.stepIndices) && g.stepIndices.length > 0 ? g.stepIndices : [0];
+    const stepIdx = Number(indices[0]) || 0;
+    const inp = Number(u.inputTokens) || 0;
+    const cache = Number(u.cacheReadTokens) || 0;
+    const out = Number(u.outputTokens) || 0;
+    calls.push({
+      stepIdx,
+      inputTokens: inp,
+      cacheReadTokens: cache,
+      outputTokens: out,
+      totalContext: inp + cache + out
+    });
+  }
+  if (calls.length === 0) return [];
+
+  const tasksSource = userTasks.length > 0
+    ? userTasks
+    : [{ stepIndex: 0, title: 'Current Conversation' }];
+
+  const result = [];
+  let prevEndContext = 0;
+
+  for (let i = 0; i < tasksSource.length; i++) {
+    const t = tasksSource[i];
+    const minStep = i === 0 ? 0 : t.stepIndex;
+    const maxStep = i + 1 < tasksSource.length ? tasksSource[i + 1].stepIndex : Number.MAX_SAFE_INTEGER;
+    const matched = calls.filter(c => c.stepIdx >= minStep && c.stepIdx < maxStep);
+    if (matched.length === 0) continue;
+
+    let sumIn = 0;
+    let sumOut = 0;
+    let sumCache = 0;
+    for (const c of matched) {
+      sumIn += c.inputTokens;
+      sumOut += c.outputTokens;
+      sumCache += c.cacheReadTokens;
+    }
+    const endContext = matched[matched.length - 1].totalContext;
+    const contextDelta = endContext - prevEndContext;
+    prevEndContext = endContext;
+
+    result.push({
+      taskNumber: i + 1,
+      title: t.title,
+      callCount: matched.length,
+      freshInputTokens: sumIn,
+      outputTokens: sumOut,
+      cacheReadTokens: sumCache,
+      newTokensUsed: sumIn + sumOut,
+      endContextTokens: endContext,
+      contextDeltaTokens: contextDelta
+    });
+  }
+  return result.reverse();
+}
+
+async function triggerCompactRpc(ls, cascadeId) {
+  if (!ls || !cascadeId) return { ok: false, error: 'No active conversation' };
+  try {
+    await lsRpc(ls, 'SendUserCascadeMessage', {
+      cascadeId,
+      items: [{ item: { slashCommand: { info: { name: 'compact', type: 1 }, argumentValues: {} } } }]
+    });
+    return { ok: true };
+  } catch (e1) {
+    try {
+      await lsRpc(ls, 'SendUserCascadeMessage', {
+        cascadeId,
+        items: [{ item: { text: '/compact' } }]
+      });
+      return { ok: true };
+    } catch (e2) {
+      return { ok: false, error: e1.message || e2.message };
+    }
+  }
+}
+
+async function evaluateAutoCompactIfNeeded(ls, telemetry) {
+  const settings = readSettings();
+  if (!settings.AutoCompactEnabled) return null;
+  if (!telemetry.connected || !telemetry.cascadeId || telemetry.isRunning) return null;
+  if (telemetry.totalContextTokens <= 0) return null;
+
+  const hitThreshold = settings.AutoCompactMode === 'tokens'
+    ? telemetry.totalContextTokens >= settings.AutoCompactThresholdTokens
+    : telemetry.contextUsedPercent >= settings.AutoCompactThresholdPct;
+
+  if (!hitThreshold) return null;
+
+  const last = settings.LastAutoCompactByCascade[telemetry.cascadeId];
+  const nowMs = Date.now();
+  if (last) {
+    const lastMs = Date.parse(last.timestampUtc || '') || 0;
+    if (telemetry.stepCount <= (Number(last.stepCount) || 0) + 1 || (nowMs - lastMs) < 75000) {
+      return null;
+    }
+  }
+
+  settings.LastAutoCompactByCascade[telemetry.cascadeId] = {
+    stepCount: telemetry.stepCount,
+    timestampUtc: new Date(nowMs).toISOString()
+  };
+  writeSettings(settings);
+
+  const res = await triggerCompactRpc(ls, telemetry.cascadeId);
+  return res.ok ? `Auto-Compacted at ${telemetry.contextUsedPercent.toFixed(1)}%` : `Auto-Compact failed: ${res.error}`;
+}
+
+async function collectState(preferredCascadeId, skipAutoCompact = false) {
+  const settings = readSettings();
+  const ls = discoverLs();
+  if (!ls) {
+    return { connected: false, error: 'Language server offline', settings, conversations: [], tasks: [] };
+  }
+
+  const [trajRes, cfgRes] = await Promise.all([
+    lsRpc(ls, 'GetAllCascadeTrajectories', { metadata: { ideName: 'antigravity', extensionName: 'antigravity' } }),
+    lsRpc(ls, 'GetCascadeModelConfigData', {}).catch(() => ({}))
+  ]);
+
+  const modelLabels = {};
+  for (const c of cfgRes.clientModelConfigs || []) {
+    const m = c && c.modelOrAlias && c.modelOrAlias.model;
+    if (m && c.label) modelLabels[m] = c.label;
+  }
+
+  const summaries = trajRes.trajectorySummaries || {};
+  const conversations = Object.entries(summaries).map(([id, info]) => ({
+    cascadeId: id,
+    title: (info.summary || '(Untitled)').trim(),
+    status: info.status || '',
+    isRunning: info.status === 'CASCADE_RUN_STATUS_RUNNING',
+    stepCount: Number(info.stepCount) || 0,
+    lastModifiedMs: Date.parse(info.lastModifiedTime || '') || 0
+  })).sort((a, b) => b.lastModifiedMs - a.lastModifiedMs);
+
+  let target = null;
+  if (!settings.AutoFollowConversation && settings.SelectedCascadeId) {
+    target = conversations.find(c => c.cascadeId === settings.SelectedCascadeId);
+  }
+  if (!target && preferredCascadeId) {
+    target = conversations.find(c => c.cascadeId === preferredCascadeId);
+  }
+  if (!target && conversations.length > 0) target = conversations[0];
+
+  if (!target) {
+    return { connected: true, settings, conversations, tasks: [], error: 'No active conversations' };
+  }
+
+  const gmRes = await lsRpc(ls, 'GetCascadeTrajectoryGeneratorMetadata', { cascadeId: target.cascadeId });
+  const gmList = Array.isArray(gmRes.generatorMetadata) ? gmRes.generatorMetadata : [];
+  let latestCm = null;
+  for (let i = gmList.length - 1; i >= 0; i--) {
+    if (gmList[i] && gmList[i].chatModel && gmList[i].chatModel.usage) {
+      latestCm = gmList[i].chatModel;
+      break;
+    }
+  }
+
+  const usage = (latestCm && latestCm.usage) || {};
+  const inputTokens = Number(usage.inputTokens) || 0;
+  const cacheReadTokens = Number(usage.cacheReadTokens) || 0;
+  const outputTokens = Number(usage.outputTokens) || 0;
+  const totalContextTokens = inputTokens + cacheReadTokens + outputTokens;
+  const modelId = (latestCm && latestCm.model) || '';
+  const modelDisplayName = modelLabels[modelId] || (latestCm && latestCm.modelDisplayName) || modelId || 'Unknown';
+  const contextLimitTokens = /claude/i.test(modelId + ' ' + modelDisplayName) ? 200000 : 1000000;
+  const contextUsedPercent = Math.min(100, Math.round((totalContextTokens * 1000) / contextLimitTokens) / 10);
+
+  const userTasks = await getIncrementalUserTasks(ls, target.cascadeId, target.stepCount);
+  const tasks = buildPerTaskBreakdown(userTasks, gmList);
+
+  const telemetry = {
+    connected: true,
+    cascadeId: target.cascadeId,
+    conversationTitle: target.title,
+    isRunning: target.isRunning,
+    stepCount: target.stepCount,
+    modelDisplayName,
+    inputTokens,
+    cacheReadTokens,
+    outputTokens,
+    totalContextTokens,
+    contextLimitTokens,
+    contextUsedPercent,
+    cacheHitPercent: (inputTokens + cacheReadTokens) > 0
+      ? Math.round((cacheReadTokens * 1000) / (inputTokens + cacheReadTokens)) / 10
+      : 0,
+    conversations,
+    tasks,
+    settings,
+    autoCompactNotice: ''
+  };
+
+  if (!skipAutoCompact) {
+    try {
+      const notice = await evaluateAutoCompactIfNeeded(ls, telemetry);
+      if (notice) telemetry.autoCompactNotice = notice;
+    } catch {}
+  }
+
+  return telemetry;
+}
+
+const HTML_PAGE = `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Context &amp; Compact</title>
+<script src="/preload.js"></script>
+<style>
+  :root {
+    --bg: var(--vscode-sideBar-background, #0b0f19);
+    --card: var(--vscode-editor-background, #131b2e);
+    --sub: #0f172a;
+    --border: #1e293b;
+    --fg: var(--vscode-foreground, #f8fafc);
+    --muted: #94a3b8;
+    --accent: #38bdf8;
+    --indigo: #6366f1;
+    --green: #10b981;
+    --amber: #f59e0b;
+    --red: #ef4444;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 12px;
+    background: var(--bg); color: var(--fg);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    font-size: 12.5px; line-height: 1.4;
+  }
+  .card {
+    background: var(--card); border: 1px solid var(--border);
+    border-radius: 10px; padding: 12px; margin-bottom: 10px;
+  }
+  .row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .title { font-size: 13px; font-weight: 700; }
+  .muted { color: var(--muted); font-size: 11px; }
+  select {
+    width: 100%; background: var(--sub); color: var(--fg);
+    border: 1px solid var(--border); border-radius: 6px;
+    padding: 5px 8px; font-size: 11.5px; margin-top: 6px;
+  }
+  .big-pct { font-size: 22px; font-weight: 800; color: var(--accent); }
+  .bar-wrap {
+    position: relative; height: 10px; background: var(--sub);
+    border: 1px solid var(--border); border-radius: 99px;
+    overflow: hidden; margin: 8px 0;
+  }
+  .bar-fill { height: 100%; background: var(--accent); border-radius: 99px; transition: width .25s ease; }
+  .bar-marker {
+    position: absolute; top: 0; bottom: 0; width: 2px;
+    background: #fbbf24; z-index: 2; display: none;
+  }
+  .btn {
+    border: 0; border-radius: 7px; padding: 7px 12px;
+    font-size: 12px; font-weight: 600; cursor: pointer;
+    background: #1e293b; color: var(--fg);
+  }
+  .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+  .btn-compact {
+    width: 100%; background: var(--indigo); color: #fff;
+    padding: 8px 12px; font-size: 12.5px; margin-top: 4px;
+  }
+  .btn-compact:hover:not(:disabled) { filter: brightness(1.1); }
+  .pill {
+    border: 1px solid var(--border); background: var(--sub); color: var(--muted);
+    border-radius: 6px; padding: 3px 8px; font-size: 11px; cursor: pointer;
+  }
+  .pill.active { background: #1e293b; color: var(--accent); border-color: var(--accent); font-weight: 600; }
+  .presets { display: flex; gap: 5px; flex-wrap: wrap; margin-top: 8px; }
+  .custom-input {
+    width: 72px; background: var(--sub); color: var(--fg);
+    border: 1px solid var(--border); border-radius: 6px;
+    padding: 3px 6px; font-size: 11px;
+  }
+  .task-item {
+    background: var(--sub); border: 1px solid var(--border);
+    border-radius: 8px; padding: 8px 10px; margin-top: 7px;
+  }
+  .task-title { font-size: 12px; font-weight: 600; color: var(--fg); word-break: break-word; }
+  .badge {
+    font-size: 10.5px; font-weight: 700; padding: 2px 6px;
+    border-radius: 5px; white-space: nowrap;
+    background: rgba(56, 189, 248, 0.14); color: var(--accent);
+  }
+  .badge.compacted { background: rgba(16, 185, 129, 0.16); color: var(--green); }
+  .task-bar { height: 4px; background: #1e293b; border-radius: 99px; margin-top: 6px; overflow: hidden; }
+  .task-bar-fill { height: 100%; background: var(--indigo); }
+  label.chk { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; cursor: pointer; }
+</style>
+</head>
+<body>
+  <div class="card">
+    <div class="row">
+      <div>
+        <div class="title" id="modelName">Context Window</div>
+        <div class="muted" id="tokenNumbers">Loading...</div>
+      </div>
+      <div class="big-pct" id="pctLabel">--%</div>
+    </div>
+    <div class="bar-wrap">
+      <div class="bar-fill" id="barFill" style="width:0%"></div>
+      <div class="bar-marker" id="barMarker"></div>
+    </div>
+    <button class="btn btn-compact" id="compactBtn">⚡ Compact Now (/compact)</button>
+    <div class="muted" id="compactStatus" style="margin-top:6px;"></div>
+    <div style="margin-top:8px;">
+      <div class="row">
+        <span class="muted">Conversation</span>
+        <label class="chk"><input type="checkbox" id="autoFollowChk" checked /> Auto-follow</label>
+      </div>
+      <select id="convSelect"></select>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="row">
+      <div>
+        <div class="title">Auto-Compact</div>
+        <div class="muted" id="acSummary">Off</div>
+      </div>
+      <button class="pill" id="acToggleBtn">OFF</button>
+    </div>
+    <div class="row" style="margin-top:8px;">
+      <div style="display:flex;gap:5px;">
+        <button class="pill active" id="modePctBtn">% Percent</button>
+        <button class="pill" id="modeTokBtn">k Tokens</button>
+      </div>
+      <div style="display:flex;align-items:center;gap:4px;">
+        <input class="custom-input" id="customValInput" type="number" />
+        <button class="pill" id="applyCustomBtn">Set</button>
+      </div>
+    </div>
+    <div class="presets" id="presetsRow"></div>
+  </div>
+
+  <div class="card">
+    <div class="row">
+      <div class="title">Per-Task Token Usage</div>
+      <span class="muted" id="taskCountBadge">0 tasks</span>
+    </div>
+    <div id="tasksList" style="margin-top:4px;"></div>
+  </div>
+
+<script>
+(function() {
+  const sc = window.sidecar;
+  const apiFetch = (url, opts) => sc ? sc.fetch(url, opts) : fetch(url, opts);
+  const hostConvId = (sc && sc.conversationId) || '';
+
+  let latestState = null;
+
+  const fmtK = (n) => {
+    const num = Number(n) || 0;
+    if (Math.abs(num) >= 1000000) return (num / 1000000).toFixed(2) + 'M';
+    if (Math.abs(num) >= 1000) return (num / 1000).toFixed(1) + 'k';
+    return String(Math.round(num));
+  };
+
+  async function saveSettings(patch) {
+    const res = await apiFetch('/api/settings', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(patch)
+    });
+    const data = await res.json();
+    if (latestState && data.settings) {
+      latestState.settings = data.settings;
+      renderAutoCompact(data.settings, latestState.contextLimitTokens || 1000000);
+    }
+  }
+
+  function renderAutoCompact(s, limit) {
+    const toggleBtn = document.getElementById('acToggleBtn');
+    toggleBtn.textContent = s.AutoCompactEnabled ? 'ON' : 'OFF';
+    toggleBtn.classList.toggle('active', !!s.AutoCompactEnabled);
+
+    const isTok = s.AutoCompactMode === 'tokens';
+    document.getElementById('modePctBtn').classList.toggle('active', !isTok);
+    document.getElementById('modeTokBtn').classList.toggle('active', isTok);
+
+    const customInp = document.getElementById('customValInput');
+    if (document.activeElement !== customInp) {
+      customInp.value = isTok ? Math.round((s.AutoCompactThresholdTokens || 250000) / 1000) : (s.AutoCompactThresholdPct || 60);
+    }
+
+    document.getElementById('acSummary').textContent = s.AutoCompactEnabled
+      ? (isTok ? 'Auto-compacts at ' + fmtK(s.AutoCompactThresholdTokens) + ' tokens' : 'Auto-compacts at ' + s.AutoCompactThresholdPct + '%')
+      : 'Disabled (manual compact only)';
+
+    const presetsRow = document.getElementById('presetsRow');
+    presetsRow.innerHTML = '';
+    const list = isTok ? [100, 150, 200, 300, 500] : [30, 45, 60, 75, 85];
+    for (const v of list) {
+      const b = document.createElement('button');
+      b.className = 'pill' + ((isTok ? Math.round(s.AutoCompactThresholdTokens / 1000) === v : s.AutoCompactThresholdPct === v) ? ' active' : '');
+      b.textContent = isTok ? (v + 'k') : (v + '%');
+      b.onclick = () => saveSettings(isTok
+        ? { AutoCompactEnabled: true, AutoCompactMode: 'tokens', AutoCompactThresholdTokens: v * 1000 }
+        : { AutoCompactEnabled: true, AutoCompactMode: 'pct', AutoCompactThresholdPct: v });
+      presetsRow.appendChild(b);
+    }
+
+    const marker = document.getElementById('barMarker');
+    if (s.AutoCompactEnabled) {
+      const mPct = isTok ? Math.min(98, Math.max(2, ((s.AutoCompactThresholdTokens || 250000) * 100) / (limit || 1000000))) : s.AutoCompactThresholdPct;
+      marker.style.display = 'block';
+      marker.style.left = mPct + '%';
+    } else {
+      marker.style.display = 'none';
+    }
+  }
+
+  function renderState(st) {
+    latestState = st;
+    if (!st.connected) {
+      document.getElementById('modelName').textContent = 'Offline';
+      document.getElementById('tokenNumbers').textContent = st.error || 'Waiting for Antigravity...';
+      document.getElementById('compactBtn').disabled = true;
+      return;
+    }
+
+    const pct = st.contextUsedPercent || 0;
+    document.getElementById('modelName').textContent = st.modelDisplayName || 'Context Window';
+    document.getElementById('tokenNumbers').textContent =
+      fmtK(st.totalContextTokens) + ' / ' + fmtK(st.contextLimitTokens) +
+      '  •  Cache ' + (st.cacheHitPercent || 0).toFixed(0) + '%';
+    const pctEl = document.getElementById('pctLabel');
+    pctEl.textContent = pct.toFixed(1) + '%';
+    const col = pct >= 80 ? 'var(--red)' : (pct >= 55 ? 'var(--amber)' : 'var(--accent)');
+    pctEl.style.color = col;
+
+    const fill = document.getElementById('barFill');
+    fill.style.width = Math.min(100, pct) + '%';
+    fill.style.background = col;
+
+    const cBtn = document.getElementById('compactBtn');
+    cBtn.disabled = !st.cascadeId || st.isRunning;
+    if (st.isRunning) {
+      document.getElementById('compactStatus').textContent = 'Generating response... Compact unlocks when idle.';
+    } else if (st.autoCompactNotice) {
+      document.getElementById('compactStatus').textContent = st.autoCompactNotice;
+    }
+
+    if (sc && sc.ui && typeof sc.ui.setTabTitle === 'function') {
+      sc.ui.setTabTitle('Ctx ' + Math.round(pct) + '%');
+    }
+
+    const sel = document.getElementById('convSelect');
+    const prevVal = sel.value;
+    sel.innerHTML = '';
+    for (const c of st.conversations || []) {
+      const opt = document.createElement('option');
+      opt.value = c.cascadeId;
+      opt.textContent = (c.isRunning ? '● ' : '') + c.title + ' (' + c.stepCount + ' steps)';
+      if (c.cascadeId === st.cascadeId) opt.selected = true;
+      sel.appendChild(opt);
+    }
+    if (st.cascadeId && sel.value !== st.cascadeId) sel.value = st.cascadeId;
+
+    document.getElementById('autoFollowChk').checked = !!(st.settings && st.settings.AutoFollowConversation);
+    if (st.settings) renderAutoCompact(st.settings, st.contextLimitTokens);
+
+    const tasks = st.tasks || [];
+    document.getElementById('taskCountBadge').textContent = tasks.length + ' task(s)';
+    const listEl = document.getElementById('tasksList');
+    listEl.innerHTML = '';
+    if (tasks.length === 0) {
+      const empty = document.createElement('div');
+      empty.className = 'muted';
+      empty.textContent = 'No tasks recorded in this conversation yet.';
+      listEl.appendChild(empty);
+      return;
+    }
+
+    const maxNew = Math.max(1, ...tasks.map(t => t.newTokensUsed || 1));
+    for (const t of tasks) {
+      const item = document.createElement('div');
+      item.className = 'task-item';
+
+      const top = document.createElement('div');
+      top.className = 'row';
+      const title = document.createElement('div');
+      title.className = 'task-title';
+      title.textContent = '#' + t.taskNumber + '  ' + t.title;
+
+      const badge = document.createElement('span');
+      const isNeg = t.contextDeltaTokens < 0;
+      badge.className = 'badge' + (isNeg ? ' compacted' : '');
+      badge.textContent = isNeg
+        ? ('Compacted ' + fmtK(t.contextDeltaTokens))
+        : ('+' + fmtK(t.contextDeltaTokens) + ' ctx');
+
+      top.appendChild(title);
+      top.appendChild(badge);
+
+      const sub = document.createElement('div');
+      sub.className = 'muted';
+      sub.style.marginTop = '3px';
+      sub.textContent =
+        'New: ' + fmtK(t.newTokensUsed) +
+        ' (In ' + fmtK(t.freshInputTokens) + ' + Out ' + fmtK(t.outputTokens) + ')' +
+        '  •  Cache: ' + fmtK(t.cacheReadTokens) +
+        '  •  ' + t.callCount + ' call(s)';
+
+      const bar = document.createElement('div');
+      bar.className = 'task-bar';
+      const barFill = document.createElement('div');
+      barFill.className = 'task-bar-fill';
+      barFill.style.width = Math.max(4, Math.round((t.newTokensUsed * 100) / maxNew)) + '%';
+      bar.appendChild(barFill);
+
+      item.appendChild(top);
+      item.appendChild(sub);
+      item.appendChild(bar);
+      listEl.appendChild(item);
+    }
+  }
+
+  async function refresh() {
+    try {
+      const q = hostConvId ? ('?cascadeId=' + encodeURIComponent(hostConvId)) : '';
+      const res = await apiFetch('/api/state' + q, { method: 'GET' });
+      const data = await res.json();
+      renderState(data);
+    } catch {}
+  }
+
+  document.getElementById('compactBtn').onclick = async () => {
+    if (!latestState || !latestState.cascadeId) return;
+    document.getElementById('compactBtn').disabled = true;
+    document.getElementById('compactStatus').textContent = 'Sending /compact...';
+    const res = await apiFetch('/api/compact', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ cascadeId: latestState.cascadeId })
+    });
+    const out = await res.json();
+    document.getElementById('compactStatus').textContent = out.ok ? 'Compaction triggered!' : (out.error || 'Failed');
+    setTimeout(refresh, 1200);
+  };
+
+  document.getElementById('acToggleBtn').onclick = () => {
+    const cur = latestState && latestState.settings ? latestState.settings.AutoCompactEnabled : false;
+    saveSettings({ AutoCompactEnabled: !cur });
+  };
+  document.getElementById('modePctBtn').onclick = () => saveSettings({ AutoCompactMode: 'pct' });
+  document.getElementById('modeTokBtn').onclick = () => saveSettings({ AutoCompactMode: 'tokens' });
+  document.getElementById('applyCustomBtn').onclick = () => {
+    const val = Number(document.getElementById('customValInput').value);
+    const isTok = latestState && latestState.settings && latestState.settings.AutoCompactMode === 'tokens';
+    if (!Number.isFinite(val)) return;
+    saveSettings(isTok
+      ? { AutoCompactEnabled: true, AutoCompactMode: 'tokens', AutoCompactThresholdTokens: val * 1000 }
+      : { AutoCompactEnabled: true, AutoCompactMode: 'pct', AutoCompactThresholdPct: val });
+  };
+  document.getElementById('convSelect').onchange = (e) => {
+    saveSettings({ AutoFollowConversation: false, SelectedCascadeId: e.target.value }).then(refresh);
+  };
+  document.getElementById('autoFollowChk').onchange = (e) => {
+    saveSettings({ AutoFollowConversation: e.target.checked }).then(refresh);
+  };
+
+  refresh();
+  setInterval(refresh, 3500);
+})();
+</script>
+</body>
+</html>`;
+
+async function runSelfTest() {
+  const st = await collectState('', true);
+  console.log('CONNECTED=' + st.connected);
+  console.log('CASCADE=' + (st.cascadeId || ''));
+  console.log('MODEL=' + (st.modelDisplayName || ''));
+  console.log('TOTAL_TOKENS=' + (st.totalContextTokens || 0) + '/' + (st.contextLimitTokens || 0) + ' (' + (st.contextUsedPercent || 0) + '%)');
+  console.log('TASKS_PARSED=' + (st.tasks ? st.tasks.length : 0));
+  for (const t of (st.tasks || []).slice(0, 5)) {
+    console.log(`  TASK #${t.taskNumber} calls=${t.callCount} new=${t.newTokensUsed} ctxDelta=${t.contextDeltaTokens} title="${t.title}"`);
+  }
+  process.exit(st.connected && st.tasks && st.tasks.length > 0 ? 0 : 2);
+}
+
+if (process.argv.includes('--self-test')) {
+  runSelfTest();
+} else {
+  const { SidecarApp } = await import('sidecar_sdk');
+  const app = new SidecarApp();
+
+  app.page('/', () => HTML_PAGE);
+  app.page('/full', () => HTML_PAGE);
+
+  app.api('/api/state', async (data) => {
+    const cid = typeof data.cascadeId === 'string' ? data.cascadeId : '';
+    return await collectState(cid, false);
+  }, 'GET');
+
+  app.api('/api/compact', async (data) => {
+    const ls = discoverLs();
+    const cid = typeof data.cascadeId === 'string' ? data.cascadeId : '';
+    return await triggerCompactRpc(ls, cid);
+  }, 'POST');
+
+  app.api('/api/settings', async (data) => {
+    const next = updateSettings(data || {});
+    return { ok: true, settings: next };
+  }, 'POST');
+
+  // Background auto-compact monitor loop even when the side pane is closed
+  setInterval(() => {
+    collectState('', false).catch(() => {});
+  }, 4500);
+
+  await app.run();
+}
