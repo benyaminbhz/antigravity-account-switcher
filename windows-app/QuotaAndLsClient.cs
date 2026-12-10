@@ -7,7 +7,9 @@ using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
+using System.Net.WebSockets;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace AntigravitySwitcher
@@ -1032,6 +1034,126 @@ namespace AntigravitySwitcher
             {
                 return "Compact failed: " + primaryExMsg + " / " + fallbackEx.Message;
             }
+        }
+
+        public static async Task EnableContextPluginViaLsAsync(DaemonInfo daemon)
+        {
+            if (daemon == null) return;
+            try
+            {
+                await CallLsRpcAsync(
+                    daemon,
+                    "exa.language_server_pb.LanguageServerService/JetboxWriteState",
+                    "{\"userConfig\":{\"plugins\":{\"antigravity-context-monitor\":{\"enabled\":true}}}}").ConfigureAwait(false);
+            }
+            catch { }
+            try
+            {
+                await CallLsRpcAsync(
+                    daemon,
+                    "exa.language_server_pb.LanguageServerService/ManageSidecar",
+                    "{\"sidecarId\":\"antigravity-context-monitor/context_monitor\",\"action\":2}").ConfigureAwait(false);
+            }
+            catch { }
+        }
+
+        public static async Task<bool> TryOpenContextPaneViaCdpAsync()
+        {
+            try
+            {
+                if (Process.GetProcessesByName("Antigravity").Length == 0) return false;
+                string portFile = Path.Combine(
+                    Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+                    "Antigravity", "DevToolsActivePort");
+                if (!File.Exists(portFile)) return false;
+
+                string[] lines = File.ReadAllLines(portFile, Encoding.UTF8);
+                if (lines.Length < 2) return false;
+                int port;
+                if (!int.TryParse(lines[0].Trim(), out port) || port <= 0) return false;
+                string wsPath = lines[1].Trim();
+                if (!wsPath.StartsWith("/devtools/browser/")) return false;
+
+                var ws = new ClientWebSocket();
+                var cts = new CancellationTokenSource(2800);
+                await ws.ConnectAsync(new Uri(string.Format("ws://127.0.0.1:{0}{1}", port, wsPath)), cts.Token).ConfigureAwait(false);
+
+                await SendWsJsonAsync(ws, "{\"id\":1,\"method\":\"Target.getTargets\"}", cts.Token).ConfigureAwait(false);
+                string targetsResp = await RecvWsByIdAsync(ws, 1, cts.Token).ConfigureAwait(false);
+                if (string.IsNullOrEmpty(targetsResp)) return false;
+
+                var ser = AccountStore.CreateSerializer();
+                var root = ser.DeserializeObject(targetsResp) as Dictionary<string, object>;
+                var result = root != null && root.ContainsKey("result") ? root["result"] as Dictionary<string, object> : null;
+                var targetInfos = result != null && result.ContainsKey("targetInfos") ? result["targetInfos"] as object[] : null;
+                if (targetInfos == null) return false;
+
+                string pageTargetId = null;
+                foreach (object tiObj in targetInfos)
+                {
+                    var ti = tiObj as Dictionary<string, object>;
+                    if (ti == null) continue;
+                    string tType = ti.ContainsKey("type") ? Convert.ToString(ti["type"]) : "";
+                    string tUrl = ti.ContainsKey("url") ? Convert.ToString(ti["url"]) : "";
+                    if (tType == "page" && tUrl.StartsWith("http://127.0.0.1:", StringComparison.OrdinalIgnoreCase))
+                    {
+                        pageTargetId = Convert.ToString(ti["targetId"]);
+                        break;
+                    }
+                }
+                if (string.IsNullOrEmpty(pageTargetId)) return false;
+
+                await SendWsJsonAsync(ws, string.Format("{{\"id\":2,\"method\":\"Target.attachToTarget\",\"params\":{{\"targetId\":\"{0}\",\"flatten\":true}}}}", pageTargetId), cts.Token).ConfigureAwait(false);
+                string attachResp = await RecvWsByIdAsync(ws, 2, cts.Token).ConfigureAwait(false);
+                var attachRoot = ser.DeserializeObject(attachResp) as Dictionary<string, object>;
+                var attachRes = attachRoot != null && attachRoot.ContainsKey("result") ? attachRoot["result"] as Dictionary<string, object> : null;
+                string sessionId = attachRes != null && attachRes.ContainsKey("sessionId") ? Convert.ToString(attachRes["sessionId"]) : null;
+                if (string.IsNullOrEmpty(sessionId)) return false;
+
+                string js = "(function(){var btns=Array.from(document.querySelectorAll('button,[role=tab],[role=menuitem]'));var tab=btns.find(function(b){var t=(b.textContent||'').trim();return t==='Context & Compact'||t.indexOf('Ctx ')===0;});if(tab){tab.click();return 'clicked_tab';}var plus=btns.find(function(b){var l=(b.getAttribute('aria-label')||b.getAttribute('title')||'').toLowerCase();return l.indexOf('add tab')>=0||l.indexOf('new tab')>=0||l.indexOf('open')>=0;});if(plus){plus.click();setTimeout(function(){var m=Array.from(document.querySelectorAll('[role=menuitem],button')).find(function(x){return (x.textContent||'').indexOf('Context & Compact')>=0;});if(m)m.click();},180);return 'clicked_plus';}return 'not_found';})()";
+                string evalCmd = ser.Serialize(new Dictionary<string, object>
+                {
+                    { "id", 3 },
+                    { "sessionId", sessionId },
+                    { "method", "Runtime.evaluate" },
+                    { "params", new Dictionary<string, object> { { "expression", js }, { "returnByValue", true } } }
+                });
+                await SendWsJsonAsync(ws, evalCmd, cts.Token).ConfigureAwait(false);
+                string evalResp = await RecvWsByIdAsync(ws, 3, cts.Token).ConfigureAwait(false);
+                try { await ws.CloseAsync(WebSocketCloseStatus.NormalClosure, "done", CancellationToken.None).ConfigureAwait(false); } catch { }
+                return !string.IsNullOrEmpty(evalResp) && (evalResp.Contains("clicked_tab") || evalResp.Contains("clicked_plus"));
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        private static Task SendWsJsonAsync(ClientWebSocket ws, string json, CancellationToken token)
+        {
+            byte[] bytes = Encoding.UTF8.GetBytes(json);
+            return ws.SendAsync(new ArraySegment<byte>(bytes), WebSocketMessageType.Text, true, token);
+        }
+
+        private static async Task<string> RecvWsByIdAsync(ClientWebSocket ws, int expectedId, CancellationToken token)
+        {
+            var buf = new byte[16384];
+            for (int i = 0; i < 10; i++)
+            {
+                var ms = new MemoryStream();
+                WebSocketReceiveResult res;
+                do
+                {
+                    res = await ws.ReceiveAsync(new ArraySegment<byte>(buf), token).ConfigureAwait(false);
+                    if (res.MessageType == WebSocketMessageType.Close) return null;
+                    ms.Write(buf, 0, res.Count);
+                } while (!res.EndOfMessage);
+
+                string msg = Encoding.UTF8.GetString(ms.ToArray());
+                if (msg.Contains(string.Format("\"id\":{0}", expectedId)))
+                    return msg;
+            }
+            return null;
         }
     }
 }

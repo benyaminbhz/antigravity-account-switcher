@@ -5,6 +5,7 @@ import path from 'node:path';
 
 const SETTINGS_DIR = path.join(os.homedir(), '.gemini', 'accounts');
 const SETTINGS_PATH = path.join(SETTINGS_DIR, 'settings.json');
+const HEARTBEAT_PATH = path.join(SETTINGS_DIR, 'sidecar-heartbeat.json');
 const DAEMON_DIR = path.join(os.homedir(), '.gemini', 'antigravity', 'daemon');
 
 const DEFAULT_SETTINGS = {
@@ -50,6 +51,15 @@ function writeSettings(next) {
     const tmp = `${SETTINGS_PATH}.tmp.${process.pid}`;
     fs.writeFileSync(tmp, JSON.stringify(next, null, 2), 'utf8');
     fs.renameSync(tmp, SETTINGS_PATH);
+  } catch {}
+}
+
+function writeHeartbeat(cascadeId) {
+  try {
+    if (!fs.existsSync(SETTINGS_DIR)) fs.mkdirSync(SETTINGS_DIR, { recursive: true });
+    const tmp = `${HEARTBEAT_PATH}.tmp.${process.pid}`;
+    fs.writeFileSync(tmp, JSON.stringify({ lastPollMs: Date.now(), cascadeId: cascadeId || '' }), 'utf8');
+    fs.renameSync(tmp, HEARTBEAT_PATH);
   } catch {}
 }
 
@@ -973,7 +983,9 @@ if (process.argv.includes('--self-test')) {
 
   app.api('/api/state', async (data) => {
     const cid = typeof data.cascadeId === 'string' ? data.cascadeId : '';
-    return await collectState(cid, false);
+    const st = await collectState(cid, false);
+    writeHeartbeat((st && st.cascadeId) || cid);
+    return st;
   }, 'GET');
 
   app.api('/api/compact', async (data) => {

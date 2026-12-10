@@ -308,8 +308,14 @@ namespace AntigravitySwitcher
             Grid.SetColumn(brandStack, 0);
             headerGrid.Children.Add(brandStack);
 
-            // 3 Straightforward Navigation Tabs
+            // 3 Straightforward Navigation Tabs + 1-click Open in Antigravity
             var navTabs = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+
+            var openInAgyBtn = MakePillButton("Open in Antigravity ↗", true);
+            openInAgyBtn.Margin = new Thickness(0, 0, 12, 0);
+            openInAgyBtn.Click += async (s, e) => await HandleOpenInAntigravityAsync();
+            navTabs.Children.Add(openInAgyBtn);
+
             _tabAccountsBtn = MakeTabButton("Accounts", _activeTab == 0);
             _tabAccountsBtn.Margin = new Thickness(0, 0, 6, 0);
             _tabAccountsBtn.Click += (s, e) => SwitchTab(0);
@@ -561,6 +567,8 @@ namespace AntigravitySwitcher
             selGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             selGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(12) });
             selGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            selGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(8) });
+            selGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
             selGrid.Children.Add(new TextBlock
             {
@@ -601,6 +609,11 @@ namespace AntigravitySwitcher
             };
             Grid.SetColumn(_autoFollowBtn, 4);
             selGrid.Children.Add(_autoFollowBtn);
+
+            var ctxOpenAgyBtn = MakeSecondaryButton("Open in Antigravity ↗");
+            ctxOpenAgyBtn.Click += async (s, e) => await HandleOpenInAntigravityAsync();
+            Grid.SetColumn(ctxOpenAgyBtn, 6);
+            selGrid.Children.Add(ctxOpenAgyBtn);
 
             selCard.Child = selGrid;
             Grid.SetRow(selCard, 0);
@@ -1908,6 +1921,61 @@ namespace AntigravitySwitcher
 
                 rowBox.Child = sp;
                 _perTaskStack.Children.Add(rowBox);
+            }
+        }
+
+        private async Task HandleOpenInAntigravityAsync()
+        {
+            AccountStore.EnsureContextPluginInstalled();
+            string targetCid = _latestTelemetry != null ? _latestTelemetry.CascadeId : _settings.SelectedCascadeId;
+
+            var daemon = QuotaAndLsClient.DiscoverActiveLanguageServer();
+            if (daemon != null)
+            {
+                await QuotaAndLsClient.EnableContextPluginViaLsAsync(daemon);
+            }
+
+            AccountStore.PreSeedContextPanelInAppStorage(targetCid);
+
+            bool agyRunning = Process.GetProcessesByName("Antigravity").Length > 0;
+            if (!agyRunning)
+            {
+                AccountStore.FocusOrLaunchAntigravity(true, true);
+                if (_compactFeedbackText != null)
+                    _compactFeedbackText.Text = "Launching Antigravity with Context & Compact open...";
+                return;
+            }
+
+            if (AccountStore.IsSidecarHeartbeatFresh())
+            {
+                AccountStore.FocusOrLaunchAntigravity(false, _settings.InAppOverlayMode);
+                if (_compactFeedbackText != null)
+                    _compactFeedbackText.Text = "Context & Compact is active — focused Antigravity.";
+                return;
+            }
+
+            bool cdpOpened = await QuotaAndLsClient.TryOpenContextPaneViaCdpAsync();
+            if (cdpOpened)
+            {
+                AccountStore.FocusOrLaunchAntigravity(false, _settings.InAppOverlayMode);
+                if (_compactFeedbackText != null)
+                    _compactFeedbackText.Text = "Opened Context & Compact inside Antigravity.";
+                return;
+            }
+
+            AccountStore.FocusOrLaunchAntigravity(false, _settings.InAppOverlayMode);
+            var ans = MessageBox.Show(
+                "Context & Compact plugin is enabled and ready!\n\nTo auto-open the side panel right now, Antigravity needs a quick relaunch (or click '+' -> 'Context & Compact' in Antigravity's top-right pane).\n\nRelaunch Antigravity now and open Context & Compact automatically?",
+                "Open Context & Compact in Antigravity",
+                MessageBoxButton.YesNo,
+                MessageBoxImage.Question);
+            if (ans == MessageBoxResult.Yes)
+            {
+                AccountStore.StopAntigravityAndLanguageServerCleanly();
+                AccountStore.PreSeedContextPanelInAppStorage(targetCid);
+                AccountStore.FocusOrLaunchAntigravity(true, true);
+                if (_compactFeedbackText != null)
+                    _compactFeedbackText.Text = "Relaunching Antigravity with Context & Compact open...";
             }
         }
 

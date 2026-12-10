@@ -629,6 +629,7 @@ namespace AntigravitySwitcher
                 throw new InvalidOperationException("Failed to write credential to Windows Credential Manager.");
 
             UpdateAppStorageUsername(account.Email);
+            PreSeedContextPanelInAppStorage(null);
 
             string exe = FindAntigravityExe();
             if (!string.IsNullOrEmpty(exe))
@@ -659,6 +660,188 @@ namespace AntigravitySwitcher
                 };
                 if (inAppOverlayMode)
                     psi.Arguments = "--remote-debugging-port=0";
+                Process.Start(psi);
+            }
+        }
+
+        public static bool IsSidecarHeartbeatFresh(int maxAgeMs = 8500)
+        {
+            try
+            {
+                string hbPath = Path.Combine(AccountsDir, "sidecar-heartbeat.json");
+                if (!File.Exists(hbPath)) return false;
+                string raw = File.ReadAllText(hbPath, Utf8NoBom).TrimStart('\uFEFF');
+                var dict = CreateSerializer().DeserializeObject(raw) as Dictionary<string, object>;
+                if (dict == null || !dict.ContainsKey("lastPollMs") || dict["lastPollMs"] == null) return false;
+                double lastMs = Convert.ToDouble(dict["lastPollMs"]);
+                double nowMs = (DateTime.UtcNow - new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc)).TotalMilliseconds;
+                return (nowMs - lastMs) >= -2000 && (nowMs - lastMs) <= maxAgeMs;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        public static void EnsureContextPluginInstalled()
+        {
+            try
+            {
+                string userProfile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+                string targetDir = Path.Combine(userProfile, ".gemini", "config", "plugins", "antigravity-context-monitor");
+                string targetMain = Path.Combine(targetDir, "sidecars", "context_monitor", "main.mjs");
+                if (File.Exists(targetMain)) return;
+
+                string baseDir = AppDomain.CurrentDomain.BaseDirectory;
+                string[] candidates = new[]
+                {
+                    Path.Combine(baseDir, "antigravity-context-plugin"),
+                    Path.GetFullPath(Path.Combine(baseDir, "..\\src\\antigravity-context-plugin")),
+                    Path.GetFullPath(Path.Combine(baseDir, "..\\antigravity-context-plugin"))
+                };
+                foreach (string srcDir in candidates)
+                {
+                    if (Directory.Exists(srcDir) && File.Exists(Path.Combine(srcDir, "plugin.json")))
+                    {
+                        CopyDirectoryRecursive(srcDir, targetDir);
+                        return;
+                    }
+                }
+            }
+            catch { }
+        }
+
+        private static void CopyDirectoryRecursive(string srcDir, string dstDir)
+        {
+            if (!Directory.Exists(dstDir)) Directory.CreateDirectory(dstDir);
+            foreach (string file in Directory.GetFiles(srcDir))
+            {
+                File.Copy(file, Path.Combine(dstDir, Path.GetFileName(file)), true);
+            }
+            foreach (string sub in Directory.GetDirectories(srcDir))
+            {
+                CopyDirectoryRecursive(sub, Path.Combine(dstDir, Path.GetFileName(sub)));
+            }
+        }
+
+        public static void PreSeedContextPanelInAppStorage(string cascadeId)
+        {
+            try
+            {
+                string appStoragePath = Path.Combine(
+                    Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+                    "Antigravity", "app_storage.json");
+                if (!File.Exists(appStoragePath)) return;
+
+                string raw = File.ReadAllText(appStoragePath, Utf8NoBom).TrimStart('\uFEFF');
+                var ser = CreateSerializer();
+                var outer = ser.DeserializeObject(raw) as Dictionary<string, object>;
+                if (outer == null) return;
+
+                Dictionary<string, object> auxObj = null;
+                if (outer.ContainsKey("aux-pane-v2-session") && outer["aux-pane-v2-session"] is string)
+                {
+                    string auxStr = (string)outer["aux-pane-v2-session"];
+                    if (!string.IsNullOrWhiteSpace(auxStr))
+                        auxObj = ser.DeserializeObject(auxStr) as Dictionary<string, object>;
+                }
+                if (auxObj == null)
+                    auxObj = new Dictionary<string, object>();
+
+                auxObj["version"] = 1;
+                var convPanes = auxObj.ContainsKey("conversationPanes")
+                    ? auxObj["conversationPanes"] as Dictionary<string, object>
+                    : null;
+                if (convPanes == null)
+                {
+                    convPanes = new Dictionary<string, object>();
+                    auxObj["conversationPanes"] = convPanes;
+                }
+
+                if (!string.IsNullOrWhiteSpace(cascadeId))
+                {
+                    var pane = convPanes.ContainsKey(cascadeId) ? convPanes[cascadeId] as Dictionary<string, object> : null;
+                    if (pane == null)
+                    {
+                        pane = new Dictionary<string, object>();
+                        convPanes[cascadeId] = pane;
+                    }
+                    EnsureSidecarTabInPane(pane);
+                }
+
+                var homePane = auxObj.ContainsKey("homePane") ? auxObj["homePane"] as Dictionary<string, object> : null;
+                if (homePane == null)
+                {
+                    homePane = new Dictionary<string, object>();
+                    auxObj["homePane"] = homePane;
+                }
+                EnsureSidecarTabInPane(homePane);
+
+                outer["aux-pane-v2-session"] = ser.Serialize(auxObj);
+                WriteAllTextAtomic(appStoragePath, ser.Serialize(outer));
+            }
+            catch { }
+        }
+
+        private static void EnsureSidecarTabInPane(Dictionary<string, object> pane)
+        {
+            const string tabId = "sidecar__antigravity-context-monitor/context_monitor__/";
+            object[] existing = pane.ContainsKey("tabs") ? pane["tabs"] as object[] : null;
+            var list = new List<object>();
+            bool found = false;
+            if (existing != null)
+            {
+                foreach (object item in existing)
+                {
+                    var d = item as Dictionary<string, object>;
+                    if (d != null && d.ContainsKey("id") && string.Equals(Convert.ToString(d["id"]), tabId, StringComparison.Ordinal))
+                        found = true;
+                    list.Add(item);
+                }
+            }
+            if (!found)
+            {
+                var sidecarView = new Dictionary<string, object>
+                {
+                    { "sidecarId", "antigravity-context-monitor/context_monitor" },
+                    { "path", "/" },
+                    { "title", "Context & Compact" },
+                    { "queryParams", new Dictionary<string, object>() }
+                };
+                var content = new Dictionary<string, object>
+                {
+                    { "type", "sidecarView" },
+                    { "sidecarView", sidecarView }
+                };
+                var tab = new Dictionary<string, object>
+                {
+                    { "id", tabId },
+                    { "content", content }
+                };
+                list.Add(tab);
+            }
+            pane["tabs"] = list.ToArray();
+            pane["activeTabId"] = tabId;
+        }
+
+        public static void FocusOrLaunchAntigravity(bool launchIfClosed, bool inAppOverlayMode)
+        {
+            bool running = Process.GetProcessesByName("Antigravity").Length > 0;
+            if (running)
+            {
+                try
+                {
+                    Process.Start(new ProcessStartInfo { FileName = "antigravity://open", UseShellExecute = true });
+                }
+                catch { }
+                return;
+            }
+            if (!launchIfClosed) return;
+            string exe = FindAntigravityExe();
+            if (!string.IsNullOrEmpty(exe))
+            {
+                var psi = new ProcessStartInfo { FileName = exe, UseShellExecute = true };
+                if (inAppOverlayMode) psi.Arguments = "--remote-debugging-port=0";
                 Process.Start(psi);
             }
         }
