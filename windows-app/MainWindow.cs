@@ -111,7 +111,7 @@ namespace AntigravitySwitcher
             _settings = AccountStore.LoadSettings();
             _isLight = string.Equals(_settings.ThemeBase, "light", StringComparison.OrdinalIgnoreCase);
 
-            Title = "Antigravity Switcher";
+            Title = "Gravity Hub";
             Width = 980;
             Height = 720;
             MinWidth = 820;
@@ -280,7 +280,7 @@ namespace AntigravitySwitcher
             var titleInfo = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
             _titleBlock = new TextBlock
             {
-                Text = "Antigravity Switcher",
+                Text = "Gravity Hub",
                 FontSize = 17,
                 FontWeight = FontWeights.Bold,
                 Foreground = _inkPrimary

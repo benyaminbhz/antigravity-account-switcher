@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <defs>
+    <path id="arch" d="M6 228 C36 196 46 120 80 52 C96 14 160 14 176 52 C210 120 220 196 250 228 C256 238 244 254 228 248 C196 228 176 178 160 146 C150 124 106 124 96 146 C80 178 60 228 28 248 C12 254 0 240 6 228 Z"/>
+    <clipPath id="painted"><polygon points="0,0 262,0 266,150 258,300 250,512 0,512"/></clipPath>
+    <clipPath id="unpainted"><polygon points="262,0 512,0 512,512 250,512 258,300 266,150"/></clipPath>
+    <clipPath id="archclip"><use href="#arch" transform="translate(110 120) scale(1.18)"/></clipPath>
+  </defs>
+  <rect x="8" y="8" width="496" height="496" rx="112" fill="#141416" stroke="#303036" stroke-width="6"/>
+  <!-- painted half (Signal Crimson) -->
+  <g clip-path="url(#painted)"><use href="#arch" transform="translate(110 120) scale(1.18)" fill="#E51937"/></g>
+  <!-- unpainted half: pencil sketch outline + light hatching -->
+  <g clip-path="url(#unpainted)">
+    <use href="#arch" transform="translate(110 120) scale(1.18)" stroke="#F5F5F4" stroke-opacity=".9" stroke-width="5" stroke-dasharray="11 9" stroke-linecap="round" stroke-linejoin="round"/>
+    <g clip-path="url(#archclip)" stroke="#F5F5F4" stroke-opacity=".28" stroke-width="3" stroke-linecap="round">
+      <line x1="272" y1="420" x2="330" y2="200"/><line x1="292" y1="430" x2="350" y2="210"/>
+      <line x1="312" y1="440" x2="370" y2="220"/><line x1="332" y1="450" x2="390" y2="230"/>
+    </g>
+  </g>
+  <!-- pencil -->
+  <g transform="translate(270 158) rotate(-38) scale(.9)">
+    <polygon points="0,0 48,-19 48,19" fill="#BDBAB2"/>
+    <polygon points="0,0 15,-6 15,6" fill="#E51937"/>
+    <rect x="48" y="-19" width="116" height="38" fill="#F5F5F4"/>
+    <rect x="92" y="-19" width="10" height="38" fill="#141416" fill-opacity=".18"/>
+    <rect x="164" y="-19" width="20" height="38" fill="#303036"/>
+    <rect x="170" y="-19" width="3" height="38" fill="#F5F5F4" fill-opacity=".5"/>
+    <rect x="178" y="-19" width="3" height="38" fill="#F5F5F4" fill-opacity=".5"/>
+    <path d="M184 -19 H206 A19 19 0 0 1 206 19 H184 Z" fill="#E51937"/>
+  </g>
+</svg>

@@ -1,4 +1,4 @@
-﻿name: Build & Release macOS Universal
+name: Build & Release Gravity Hub macOS Universal
 
 on:
   push:
@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release tag to upload macOS artifacts to (e.g. v2.4.0)'
+        description: 'Release tag to upload macOS artifacts to (e.g. v2.5.0)'
         required: false
-        default: 'v2.4.0'
+        default: 'v2.5.0'
 
 permissions:
   contents: write
@@ -29,10 +29,10 @@ jobs:
       - name: Upload workflow artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: AntigravitySwitcher-macOS-universal
+          name: GravityHub-macOS-universal
           path: |
-            macos-app/dist/AntigravitySwitcher-macOS-universal.dmg
-            macos-app/dist/AntigravitySwitcher-macOS-universal.zip
+            macos-app/dist/GravityHub-macOS-universal.dmg
+            macos-app/dist/GravityHub-macOS-universal.zip
 
       - name: Attach macOS binaries to GitHub Release
         env:
@@ -44,7 +44,7 @@ jobs:
           fi
           if [ -n "$TAG" ] && [ "$TAG" != "master" ]; then
             gh release upload "$TAG" \
-              macos-app/dist/AntigravitySwitcher-macOS-universal.dmg \
-              macos-app/dist/AntigravitySwitcher-macOS-universal.zip \
+              macos-app/dist/GravityHub-macOS-universal.dmg \
+              macos-app/dist/GravityHub-macOS-universal.zip \
               --clobber || true
           fi

@@ -1,9 +1,9 @@
 ﻿$csc = Join-Path $env:WINDIR "Microsoft.NET\Framework64\v4.0.30319\csc.exe"
 $wpfLib = Join-Path $env:WINDIR "Microsoft.NET\Framework64\v4.0.30319\WPF"
 $root = Split-Path -Parent $PSScriptRoot
-$outExe = Join-Path $root "AntigravitySwitcher.exe"
+$outExe = Join-Path $root "GravityHub.exe"
 $srcDir = Join-Path $PSScriptRoot "src"
-$icon = Join-Path $env:LOCALAPPDATA "Programs\antigravity\resources\app.asar.unpacked\icon.ico"
+$icon = Join-Path $root "branding\gravity-hub.ico"
 
 $argsList = @(
     "/nologo", "/target:winexe", "/optimize+", "/lib:$wpfLib",

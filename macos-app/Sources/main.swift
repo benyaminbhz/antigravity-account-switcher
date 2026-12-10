@@ -977,7 +977,7 @@ let EMBEDDED_UI_HTML = """
     <div class="pds-brand">
       <div class="pds-mark"></div>
       <div>
-        <div class="pds-title">Antigravity Switcher</div>
+        <div class="pds-title">Gravity Hub</div>
         <div class="pds-sub" id="hdrStatus">Checking active account...</div>
       </div>
     </div>
@@ -1208,7 +1208,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
             backing: .buffered,
             defer: false
         )
-        window.title = "Antigravity Switcher"
+        window.title = "Gravity Hub"
         window.center()
         window.minSize = NSSize(width: 820, height: 580)
         window.isReleasedWhenClosed = false
@@ -1232,8 +1232,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
     func setupStatusBar() {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         if let btn = statusItem.button {
-            btn.image = NSImage(systemSymbolName: "bolt.circle.fill", accessibilityDescription: "Antigravity Switcher")
-            btn.toolTip = "Antigravity Switcher"
+            btn.image = NSImage(systemSymbolName: "bolt.circle.fill", accessibilityDescription: "Gravity Hub")
+            btn.toolTip = "Gravity Hub"
         }
         let menu = NSMenu()
         menu.delegate = self
@@ -1242,7 +1242,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
 
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
-        let showItem = NSMenuItem(title: "Open Antigravity Switcher", action: #selector(onShowWindow), keyEquivalent: "")
+        let showItem = NSMenuItem(title: "Open Gravity Hub", action: #selector(onShowWindow), keyEquivalent: "")
         showItem.target = self
         menu.addItem(showItem)
         let openCtx = NSMenuItem(title: "Open Context in Antigravity ↗", action: #selector(onOpenContextInAgy), keyEquivalent: "")

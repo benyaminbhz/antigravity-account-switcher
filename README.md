@@ -1,4 +1,8 @@
-﻿# Antigravity Account Switcher + Context Studio (Windows Native Edition)
+# Gravity Hub (formerly Antigravity Account Switcher + Context Studio)
+
+<img src="branding/gravity-hub-512.png" width="96" align="right" alt="Gravity Hub icon">
+
+**Gravity Hub** is the new name of this app: Windows (WPF) and macOS Universal (Apple Silicon + Intel). The icon is the Antigravity arch, half painted in Signal Crimson and half still a pencil sketch.
 
 Forked from [`m4tinbeigi-official/antigravity-account-switcher`](https://github.com/m4tinbeigi-official/antigravity-account-switcher) and integrated with [`AGI-is-going-to-arrive/Antigravity-Context-Window-Monitor`](https://github.com/AGI-is-going-to-arrive/Antigravity-Context-Window-Monitor).
 

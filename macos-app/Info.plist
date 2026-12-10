@@ -5,17 +5,17 @@
     <key>CFBundleDevelopmentRegion</key>
     <string>en</string>
     <key>CFBundleExecutable</key>
-    <string>AntigravitySwitcher</string>
+    <string>GravityHub</string>
     <key>CFBundleIconFile</key>
     <string>AppIcon</string>
     <key>CFBundleIdentifier</key>
-    <string>com.benyaminbhz.antigravity-switcher</string>
+    <string>com.benyaminbhz.gravity-hub</string>
     <key>CFBundleInfoDictionaryVersion</key>
     <string>6.0</string>
     <key>CFBundleName</key>
-    <string>Antigravity Switcher</string>
+    <string>Gravity Hub</string>
     <key>CFBundleDisplayName</key>
-    <string>Antigravity Switcher</string>
+    <string>Gravity Hub</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
