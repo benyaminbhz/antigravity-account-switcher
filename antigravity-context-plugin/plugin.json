@@ -1,0 +1,13 @@
+{
+  "$schema": "https://antigravity.google/schemas/v1/plugin.json",
+  "name": "antigravity-context-monitor",
+  "displayName": "Simple Context & Auto-Compact",
+  "version": "2.2.0",
+  "description": "Clean live context window meter, per-task token breakdown, 1-click /compact button, and configurable Auto-Compact directly inside Antigravity.",
+  "logo": "assets/logo.svg",
+  "suggestedPrompts": [
+    "Open Context & Compact to check per-task token usage",
+    "Configure Auto-Compact threshold"
+  ],
+  "license": "MIT"
+}
