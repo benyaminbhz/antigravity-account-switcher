@@ -112,6 +112,12 @@ namespace AntigravitySwitcher
             _isLight = string.Equals(_settings.ThemeBase, "light", StringComparison.OrdinalIgnoreCase);
 
             Title = "Gravity Hub";
+            try
+            {
+                using (var ic = System.Drawing.Icon.ExtractAssociatedIcon(System.Reflection.Assembly.GetExecutingAssembly().Location))
+                    Icon = System.Windows.Interop.Imaging.CreateBitmapSourceFromHIcon(ic.Handle, Int32Rect.Empty, System.Windows.Media.Imaging.BitmapSizeOptions.FromEmptyOptions());
+            }
+            catch { }
             Width = 980;
             Height = 720;
             MinWidth = 820;
