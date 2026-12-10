@@ -7,7 +7,6 @@
     <clipPath id="painted"><polygon points="0,0 266,0 270,170 262,330 256,512 0,512"/></clipPath>
     <clipPath id="unpainted"><polygon points="266,0 512,0 512,512 256,512 262,330 270,170"/></clipPath>
     <clipPath id="archclip"><use href="#arch" transform="translate(48 60) scale(1.7)"/></clipPath>
-    <filter id="sh" x="-20%" y="-20%" width="140%" height="140%"><feDropShadow dx="0" dy="3" stdDeviation="5" flood-color="#000" flood-opacity=".4"/></filter>
   </defs>
   <!-- painted half: Antigravity colors -->
   <g clip-path="url(#painted)">
@@ -17,7 +16,6 @@
   <!-- unpainted half: sketch outline (dark halo + white dashes) + hatching -->
   <g clip-path="url(#unpainted)">
     <g transform="translate(48 60) scale(1.7)">
-      <use href="#arch" stroke="#000" stroke-opacity=".35" stroke-width="4.6" stroke-dasharray="7 5.5" stroke-linecap="round" stroke-linejoin="round"/>
       <use href="#arch" stroke="#FFFFFF" stroke-width="2.6" stroke-dasharray="7 5.5" stroke-linecap="round" stroke-linejoin="round"/>
     </g>
     <g clip-path="url(#archclip)" stroke="#FFFFFF" stroke-opacity=".55" stroke-width="3" stroke-linecap="round">
@@ -25,10 +23,10 @@
       <line x1="336" y1="464" x2="400" y2="264"/><line x1="360" y1="476" x2="424" y2="276"/>
     </g>
   </g>
-  <!-- solid white paint brush -->
-  <g transform="translate(274 176) rotate(-38) scale(.95)" fill="#FFFFFF" filter="url(#sh)">
-    <path d="M0 0 C14 -10 40 -18 62 -17 L62 17 C40 18 14 10 0 0 Z"/>
-    <rect x="66" y="-17" width="28" height="34" rx="4"/>
-    <path d="M98 -13 L202 -8 Q214 -8 214 0 Q214 8 202 8 L98 13 Z"/>
+  <!-- solid white wide wall-painting brush -->
+  <g transform="translate(262 184) rotate(-38) scale(.9)" fill="#FFFFFF">
+    <path d="M0 -40 Q-9 0 0 40 L66 44 L66 -44 Z"/>
+    <path d="M71 -44 L104 -26 L104 26 L71 44 Z"/>
+    <path d="M109 -12 L226 -9 Q240 -9 240 0 Q240 9 226 9 L109 12 Z"/>
   </g>
 </svg>
