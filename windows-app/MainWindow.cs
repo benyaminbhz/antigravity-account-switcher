@@ -27,17 +27,18 @@ namespace AntigravitySwitcher
         private bool _isLight;
         private int _activeTab; // 0 = Accounts, 1 = Context, 2 = Settings
 
-        // Palette brushes (strict 3-color system: Neutral Base + Ink + Signature Crimson #DC2626)
+        // Palette brushes (strict 3-color system: Neutral Base + AAA Contrast Ink + Precision Signal Crimson #E51937)
         private Brush _bgCanvas;
         private Brush _bgCard;
         private Brush _bgSub;
+        private Brush _bgElevated;
         private Brush _borderSubtle;
+        private Brush _borderStrong;
         private Brush _inkPrimary;
         private Brush _inkMuted;
         private Brush _barNormal;
-        private static readonly Brush RedPrimary = BrushFrom("#DC2626");
-        private static readonly Brush RedHover = BrushFrom("#EF4444");
-        private Brush _redTint;
+        private Brush _ctaGradient;
+        private static readonly Brush RedPrimary = BrushFrom("#E51937");
 
         // Root layered shell
         private Grid _rootShell;
@@ -70,9 +71,9 @@ namespace AntigravitySwitcher
         private TextBlock _accountsFooterStatus;
 
         // Context view controls
-        private ComboBox _conversationCombo;
-        private CheckBox _autoFollowCheck;
-        private bool _updatingCombo;
+        private Button _convPickerBtn;
+        private ContextMenu _convMenu;
+        private ToggleButton _autoFollowBtn;
         private TextBlock _ctxModelLabel;
         private TextBlock _ctxTokensLabel;
         private TextBlock _ctxPercentLabel;
@@ -146,24 +147,34 @@ namespace AntigravitySwitcher
             if (_isLight)
             {
                 _bgCanvas = BrushFrom("#F3F1EC");
-                _bgCard = BrushFrom("#E5FAF9F6");
+                _bgCard = BrushFrom("#F2FCFBF8");
                 _bgSub = BrushFrom("#EAE6DF");
-                _borderSubtle = BrushFrom("#D5D0C6");
-                _inkPrimary = BrushFrom("#171717");
-                _inkMuted = BrushFrom("#66625B");
-                _barNormal = BrushFrom("#262626");
-                _redTint = BrushFrom("#1CDC2626");
+                _bgElevated = BrushFrom("#FFFFFF");
+                _borderSubtle = BrushFrom("#CFCAC0");
+                _borderStrong = BrushFrom("#9E988E");
+                _inkPrimary = BrushFrom("#161616");
+                _inkMuted = BrushFrom("#4F4C46");
+                _barNormal = BrushFrom("#222224");
+                _ctaGradient = new LinearGradientBrush(
+                    (Color)ColorConverter.ConvertFromString("#E51937"),
+                    (Color)ColorConverter.ConvertFromString("#B80E26"),
+                    90.0);
             }
             else
             {
-                _bgCanvas = BrushFrom("#0C0C0D");
-                _bgCard = BrushFrom("#DD161618");
-                _bgSub = BrushFrom("#1E1E21");
-                _borderSubtle = BrushFrom("#2C2C30");
+                _bgCanvas = BrushFrom("#0D0D0F");
+                _bgCard = BrushFrom("#EA151518");
+                _bgSub = BrushFrom("#1C1C20");
+                _bgElevated = BrushFrom("#28282E");
+                _borderSubtle = BrushFrom("#303036");
+                _borderStrong = BrushFrom("#4A4A52");
                 _inkPrimary = BrushFrom("#F5F5F4");
-                _inkMuted = BrushFrom("#9E9C96");
-                _barNormal = BrushFrom("#E5E5E3");
-                _redTint = BrushFrom("#24DC2626");
+                _inkMuted = BrushFrom("#B8B5AD");
+                _barNormal = BrushFrom("#ECECE9");
+                _ctaGradient = new LinearGradientBrush(
+                    (Color)ColorConverter.ConvertFromString("#F22442"),
+                    (Color)ColorConverter.ConvertFromString("#C8102B"),
+                    90.0);
             }
             Background = _bgCanvas;
             Foreground = _inkPrimary;
@@ -205,8 +216,8 @@ namespace AntigravitySwitcher
                 RadiusX = 0.5,
                 RadiusY = 0.5
             };
-            redGrad.GradientStops.Add(new GradientStop((Color)ColorConverter.ConvertFromString(_isLight ? "#1ADC2626" : "#26DC2626"), 0.0));
-            redGrad.GradientStops.Add(new GradientStop((Color)ColorConverter.ConvertFromString("#00DC2626"), 1.0));
+            redGrad.GradientStops.Add(new GradientStop((Color)ColorConverter.ConvertFromString(_isLight ? "#18E51937" : "#24E51937"), 0.0));
+            redGrad.GradientStops.Add(new GradientStop((Color)ColorConverter.ConvertFromString("#00E51937"), 1.0));
             _auraRed.Fill = redGrad;
             Canvas.SetRight(_auraRed, -140);
             Canvas.SetTop(_auraRed, -160);
@@ -222,7 +233,7 @@ namespace AntigravitySwitcher
                 RadiusX = 0.5,
                 RadiusY = 0.5
             };
-            neuGrad.GradientStops.Add(new GradientStop((Color)ColorConverter.ConvertFromString(_isLight ? "#0C171717" : "#0CF5F5F4"), 0.0));
+            neuGrad.GradientStops.Add(new GradientStop((Color)ColorConverter.ConvertFromString(_isLight ? "#0C161616" : "#0CF5F5F4"), 0.0));
             neuGrad.GradientStops.Add(new GradientStop((Color)ColorConverter.ConvertFromString("#00000000"), 1.0));
             _auraNeutral.Fill = neuGrad;
             Canvas.SetLeft(_auraNeutral, -120);
@@ -258,7 +269,7 @@ namespace AntigravitySwitcher
             var brandStack = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
             brandStack.Children.Add(new Border
             {
-                Width = 8,
+                Width = 7,
                 Height = 24,
                 CornerRadius = new CornerRadius(3),
                 Background = RedPrimary,
@@ -388,16 +399,62 @@ namespace AntigravitySwitcher
                 _hudWindow.ApplyTheme(_settings.ThemeBase);
         }
 
+        private ControlTemplate BuildCustomButtonTemplate(double radius)
+        {
+            var template = new ControlTemplate(typeof(Button));
+            var bd = new FrameworkElementFactory(typeof(Border), "bd");
+            bd.SetValue(Border.BackgroundProperty, new TemplateBindingExtension(Button.BackgroundProperty));
+            bd.SetValue(Border.BorderBrushProperty, new TemplateBindingExtension(Button.BorderBrushProperty));
+            bd.SetValue(Border.BorderThicknessProperty, new TemplateBindingExtension(Button.BorderThicknessProperty));
+            bd.SetValue(Border.CornerRadiusProperty, new CornerRadius(radius));
+            bd.SetValue(Border.PaddingProperty, new TemplateBindingExtension(Button.PaddingProperty));
+
+            var cp = new FrameworkElementFactory(typeof(ContentPresenter));
+            cp.SetValue(ContentPresenter.HorizontalAlignmentProperty, HorizontalAlignment.Center);
+            cp.SetValue(ContentPresenter.VerticalAlignmentProperty, VerticalAlignment.Center);
+            bd.AppendChild(cp);
+            template.VisualTree = bd;
+
+            var hoverTrigger = new Trigger { Property = UIElement.IsMouseOverProperty, Value = true };
+            hoverTrigger.Setters.Add(new Setter(Border.BorderBrushProperty, _borderStrong, "bd"));
+            template.Triggers.Add(hoverTrigger);
+
+            var disabledTrigger = new Trigger { Property = UIElement.IsEnabledProperty, Value = false };
+            disabledTrigger.Setters.Add(new Setter(Border.BackgroundProperty, _bgSub, "bd"));
+            disabledTrigger.Setters.Add(new Setter(Border.BorderBrushProperty, _borderSubtle, "bd"));
+            disabledTrigger.Setters.Add(new Setter(Control.ForegroundProperty, _inkMuted));
+            template.Triggers.Add(disabledTrigger);
+
+            return template;
+        }
+
+        private ControlTemplate BuildCustomToggleTemplate(double radius)
+        {
+            var template = new ControlTemplate(typeof(ToggleButton));
+            var bd = new FrameworkElementFactory(typeof(Border), "bd");
+            bd.SetValue(Border.BackgroundProperty, new TemplateBindingExtension(ToggleButton.BackgroundProperty));
+            bd.SetValue(Border.BorderBrushProperty, new TemplateBindingExtension(ToggleButton.BorderBrushProperty));
+            bd.SetValue(Border.BorderThicknessProperty, new TemplateBindingExtension(ToggleButton.BorderThicknessProperty));
+            bd.SetValue(Border.CornerRadiusProperty, new CornerRadius(radius));
+            bd.SetValue(Border.PaddingProperty, new TemplateBindingExtension(ToggleButton.PaddingProperty));
+
+            var cp = new FrameworkElementFactory(typeof(ContentPresenter));
+            cp.SetValue(ContentPresenter.HorizontalAlignmentProperty, HorizontalAlignment.Center);
+            cp.SetValue(ContentPresenter.VerticalAlignmentProperty, VerticalAlignment.Center);
+            bd.AppendChild(cp);
+            template.VisualTree = bd;
+            return template;
+        }
+
         private Grid BuildAccountsView()
         {
             var g = new Grid();
-            g.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); // Action bar
+            g.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             g.RowDefinitions.Add(new RowDefinition { Height = new GridLength(10) });
-            g.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); // Unsaved banner
-            g.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) }); // List
-            g.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); // Footer
+            g.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            g.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+            g.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
 
-            // Clean Action Row: ONE Primary Red CTA (Refresh Quotas) + 2 quiet secondary buttons
             var actionBar = new Grid();
             actionBar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             actionBar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -434,7 +491,6 @@ namespace AntigravitySwitcher
             Grid.SetRow(actionBar, 0);
             g.Children.Add(actionBar);
 
-            // Unsaved Account Banner
             _unsavedBanner = new Border
             {
                 Background = _bgCard,
@@ -497,7 +553,7 @@ namespace AntigravitySwitcher
             g.RowDefinitions.Add(new RowDefinition { Height = new GridLength(12) });
             g.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
 
-            // Selector Card
+            // Selector Card with custom themed ContextMenu picker (no white Aero ComboBox!)
             var selCard = MakeCard(12);
             var selGrid = new Grid();
             selGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -514,44 +570,37 @@ namespace AntigravitySwitcher
                 VerticalAlignment = VerticalAlignment.Center
             });
 
-            _conversationCombo = new ComboBox
+            _convMenu = new ContextMenu
             {
-                Height = 30,
-                FontSize = 12,
-                VerticalContentAlignment = VerticalAlignment.Center
+                Background = _bgElevated,
+                BorderBrush = _borderStrong,
+                BorderThickness = new Thickness(1),
+                Foreground = _inkPrimary
             };
-            _conversationCombo.SelectionChanged += async (s, e) =>
+            _convPickerBtn = MakeSecondaryButton("Select conversation...");
+            _convPickerBtn.HorizontalContentAlignment = HorizontalAlignment.Left;
+            _convPickerBtn.Click += (s, e) =>
             {
-                if (_updatingCombo) return;
-                var item = _conversationCombo.SelectedItem as ConversationSummaryItem;
-                if (item != null)
+                if (_convMenu.Items.Count > 0)
                 {
-                    _settings.SelectedCascadeId = item.CascadeId;
-                    _settings.AutoFollowConversation = false;
-                    _autoFollowCheck.IsChecked = false;
-                    SaveCurrentSettings();
-                    await PollContextTelemetryAsync();
+                    _convMenu.PlacementTarget = _convPickerBtn;
+                    _convMenu.Placement = PlacementMode.Bottom;
+                    _convMenu.IsOpen = true;
                 }
             };
-            Grid.SetColumn(_conversationCombo, 2);
-            selGrid.Children.Add(_conversationCombo);
+            Grid.SetColumn(_convPickerBtn, 2);
+            selGrid.Children.Add(_convPickerBtn);
 
-            _autoFollowCheck = new CheckBox
+            _autoFollowBtn = MakeTogglePill("Auto-follow", _settings.AutoFollowConversation);
+            _autoFollowBtn.Click += async (s, e) =>
             {
-                Content = "Auto-follow",
-                IsChecked = _settings.AutoFollowConversation,
-                Foreground = _inkPrimary,
-                FontSize = 12,
-                VerticalAlignment = VerticalAlignment.Center
-            };
-            _autoFollowCheck.Click += async (s, e) =>
-            {
-                _settings.AutoFollowConversation = _autoFollowCheck.IsChecked == true;
+                _settings.AutoFollowConversation = _autoFollowBtn.IsChecked == true;
+                UpdateToggleVisual(_autoFollowBtn, "Auto-follow");
                 SaveCurrentSettings();
                 await PollContextTelemetryAsync();
             };
-            Grid.SetColumn(_autoFollowCheck, 4);
-            selGrid.Children.Add(_autoFollowCheck);
+            Grid.SetColumn(_autoFollowBtn, 4);
+            selGrid.Children.Add(_autoFollowBtn);
 
             selCard.Child = selGrid;
             Grid.SetRow(selCard, 0);
@@ -597,18 +646,18 @@ namespace AntigravitySwitcher
             topInfo.Children.Add(_ctxPercentLabel);
             gaugeStack.Children.Add(topInfo);
 
-            _ctxBarTrack = new Grid { Height = 12, Margin = new Thickness(0, 12, 0, 14) };
+            _ctxBarTrack = new Grid { Height = 11, Margin = new Thickness(0, 12, 0, 14) };
             _ctxBarTrack.Children.Add(new Border
             {
                 Background = _bgSub,
-                CornerRadius = new CornerRadius(6),
+                CornerRadius = new CornerRadius(5.5),
                 BorderBrush = _borderSubtle,
                 BorderThickness = new Thickness(1)
             });
             _ctxBarFill = new Border
             {
                 Background = _barNormal,
-                CornerRadius = new CornerRadius(6),
+                CornerRadius = new CornerRadius(5.5),
                 HorizontalAlignment = HorizontalAlignment.Left,
                 Width = 0
             };
@@ -722,7 +771,8 @@ namespace AntigravitySwitcher
                 Margin = new Thickness(10, 0, 6, 0),
                 Background = _bgSub,
                 Foreground = _inkPrimary,
-                BorderBrush = _borderSubtle
+                BorderBrush = _borderSubtle,
+                CaretBrush = _inkPrimary
             };
             var applyBtn = MakeSecondaryButton("Set");
             applyBtn.Click += (s, e) =>
@@ -779,7 +829,6 @@ namespace AntigravitySwitcher
             };
             var stack = new StackPanel();
 
-            // 1. Surface Base Theme
             var themeCard = MakeCard(16);
             themeCard.Margin = new Thickness(0, 0, 0, 12);
             var themeGrid = new Grid();
@@ -793,13 +842,11 @@ namespace AntigravitySwitcher
             themeGrid.Children.Add(themeLabels);
 
             var themeBtns = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-            _themeDarkBtn = MakeSecondaryButton("Warm Carbon (Dark)");
+            _themeDarkBtn = MakePillButton("Warm Carbon (Dark)", !_isLight);
             _themeDarkBtn.Margin = new Thickness(0, 0, 8, 0);
-            if (!_isLight) { _themeDarkBtn.Background = _redTint; _themeDarkBtn.BorderBrush = RedPrimary; _themeDarkBtn.Foreground = _inkPrimary; }
             _themeDarkBtn.Click += (s, e) => RebuildThemeLive("dark");
 
-            _themeLightBtn = MakeSecondaryButton("Warm Stone (Light)");
-            if (_isLight) { _themeLightBtn.Background = _redTint; _themeLightBtn.BorderBrush = RedPrimary; _themeLightBtn.Foreground = _inkPrimary; }
+            _themeLightBtn = MakePillButton("Warm Stone (Light)", _isLight);
             _themeLightBtn.Click += (s, e) => RebuildThemeLive("light");
 
             themeBtns.Children.Add(_themeDarkBtn);
@@ -809,7 +856,6 @@ namespace AntigravitySwitcher
             themeCard.Child = themeGrid;
             stack.Children.Add(themeCard);
 
-            // 2. Live Context Monitor
             _monitorToggleBtn = MakeTogglePill("Monitor", _settings.ContextMonitorEnabled);
             _monitorToggleBtn.Click += async (s, e) =>
             {
@@ -826,7 +872,6 @@ namespace AntigravitySwitcher
                 "Polls the local Antigravity Language Server every 3.5 seconds for token occupancy and Auto-Compact checks.",
                 _monitorToggleBtn));
 
-            // 3. Floating Desktop HUD
             _hudToggleBtn = MakeTogglePill("HUD", _settings.FloatingHudVisible);
             _hudToggleBtn.Click += (s, e) =>
             {
@@ -841,7 +886,6 @@ namespace AntigravitySwitcher
                 "Compact always-on-top mini bar with live context percentage and 1-click Compact.",
                 _hudToggleBtn));
 
-            // 4. In-App Overlay Mode
             _overlayModeToggleBtn = MakeTogglePill("Overlay", _settings.InAppOverlayMode);
             _overlayModeToggleBtn.Click += (s, e) =>
             {
@@ -854,12 +898,11 @@ namespace AntigravitySwitcher
                 "Passes debugging port flag when launching or switching Antigravity.",
                 _overlayModeToggleBtn));
 
-            // 5. Visual Design Reference
             var docBtn = MakeSecondaryButton("Open Design Guide");
             docBtn.Click += (s, e) => OpenDesignReferenceDoc();
             stack.Children.Add(BuildSettingRowCard(
-                "Personal Visual Design System (v1.0)",
-                "Strict 3-color rule (Warm Carbon / Warm Stone + Contrast Ink + Signature Crimson #DC2626), textured surface, and subtle ambient drift.",
+                "Personal Visual Design System",
+                "Strict 3-color rule (Warm Carbon / Warm Stone + AAA Contrast Ink + Signal Crimson #E51937), textured surface, and subtle ambient drift.",
                 docBtn));
 
             scroll.Content = stack;
@@ -974,13 +1017,13 @@ namespace AntigravitySwitcher
             var tb = new ToggleButton
             {
                 IsChecked = isChecked,
-                Padding = new Thickness(12, 6, 12, 6),
+                Padding = new Thickness(11, 5, 11, 5),
                 BorderThickness = new Thickness(1),
-                FontSize = 12,
+                FontSize = 11.5,
                 FontWeight = FontWeights.SemiBold,
-                Cursor = Cursors.Hand
+                Cursor = Cursors.Hand,
+                Template = BuildCustomToggleTemplate(8)
             };
-            tb.Resources.Add(typeof(Border), CreateRoundedStyle(8));
             UpdateToggleVisual(tb, label);
             return tb;
         }
@@ -988,56 +1031,126 @@ namespace AntigravitySwitcher
         private void UpdateToggleVisual(ToggleButton tb, string label)
         {
             bool on = tb.IsChecked == true;
-            tb.Content = label + (on ? ": ON" : ": OFF");
-            tb.Background = on ? _redTint : _bgSub;
-            tb.BorderBrush = on ? RedPrimary : _borderSubtle;
-            tb.Foreground = on ? RedPrimary : _inkMuted;
+            tb.Background = on ? _bgElevated : _bgSub;
+            tb.BorderBrush = on ? _borderStrong : _borderSubtle;
+            tb.Foreground = on ? _inkPrimary : _inkMuted;
+
+            var row = new StackPanel { Orientation = Orientation.Horizontal };
+            row.Children.Add(new Ellipse
+            {
+                Width = 6,
+                Height = 6,
+                Fill = on ? RedPrimary : _inkMuted,
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(0, 0, 6, 0)
+            });
+            row.Children.Add(new TextBlock
+            {
+                Text = label + (on ? ": ON" : ": OFF"),
+                Foreground = on ? _inkPrimary : _inkMuted,
+                FontSize = 11.5,
+                FontWeight = FontWeights.SemiBold,
+                VerticalAlignment = VerticalAlignment.Center
+            });
+            tb.Content = row;
         }
 
         private Button MakeTabButton(string text, bool active)
         {
             var b = new Button
             {
-                Content = text,
+                Tag = text,
                 Padding = new Thickness(15, 7, 15, 7),
                 BorderThickness = new Thickness(1),
                 FontSize = 12.5,
                 FontWeight = FontWeights.SemiBold,
-                Cursor = Cursors.Hand
+                Cursor = Cursors.Hand,
+                Template = BuildCustomButtonTemplate(8)
             };
-            b.Resources.Add(typeof(Border), CreateRoundedStyle(8));
             UpdateTabVisual(b, active);
             return b;
         }
 
         private void UpdateTabVisual(Button b, bool active)
         {
-            b.Background = active ? _redTint : _bgSub;
-            b.BorderBrush = active ? RedPrimary : _borderSubtle;
+            string label = (b.Tag as string) ?? "";
+            b.Background = active ? _bgElevated : _bgSub;
+            b.BorderBrush = active ? _borderStrong : _borderSubtle;
             b.Foreground = active ? _inkPrimary : _inkMuted;
+
+            var row = new StackPanel { Orientation = Orientation.Horizontal };
+            if (active)
+            {
+                row.Children.Add(new Ellipse
+                {
+                    Width = 6,
+                    Height = 6,
+                    Fill = RedPrimary,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Margin = new Thickness(0, 0, 7, 0)
+                });
+            }
+            row.Children.Add(new TextBlock
+            {
+                Text = label,
+                Foreground = active ? _inkPrimary : _inkMuted,
+                FontSize = 12.5,
+                FontWeight = active ? FontWeights.Bold : FontWeights.SemiBold,
+                VerticalAlignment = VerticalAlignment.Center
+            });
+            b.Content = row;
         }
 
-        private static Button MakePrimaryButton(string text)
+        private Button MakePillButton(string text, bool active)
         {
-            var b = new Button
+            var b = MakeSecondaryButton(text);
+            if (active)
+            {
+                b.Background = _bgElevated;
+                b.BorderBrush = _borderStrong;
+                b.Foreground = _inkPrimary;
+                var row = new StackPanel { Orientation = Orientation.Horizontal };
+                row.Children.Add(new Ellipse
+                {
+                    Width = 6,
+                    Height = 6,
+                    Fill = RedPrimary,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Margin = new Thickness(0, 0, 6, 0)
+                });
+                row.Children.Add(new TextBlock
+                {
+                    Text = text,
+                    Foreground = _inkPrimary,
+                    FontSize = 12,
+                    FontWeight = FontWeights.Bold,
+                    VerticalAlignment = VerticalAlignment.Center
+                });
+                b.Content = row;
+            }
+            return b;
+        }
+
+        private Button MakePrimaryButton(string text)
+        {
+            return new Button
             {
                 Content = text,
-                Padding = new Thickness(14, 7, 14, 7),
-                Background = RedPrimary,
+                Padding = new Thickness(15, 8, 15, 8),
+                Background = _ctaGradient,
                 Foreground = Brushes.White,
                 BorderBrush = RedPrimary,
                 BorderThickness = new Thickness(1),
-                FontSize = 12,
+                FontSize = 12.5,
                 FontWeight = FontWeights.SemiBold,
-                Cursor = Cursors.Hand
+                Cursor = Cursors.Hand,
+                Template = BuildCustomButtonTemplate(8)
             };
-            b.Resources.Add(typeof(Border), CreateRoundedStyle(8));
-            return b;
         }
 
         private Button MakeSecondaryButton(string text)
         {
-            var b = new Button
+            return new Button
             {
                 Content = text,
                 Padding = new Thickness(12, 7, 12, 7),
@@ -1047,17 +1160,9 @@ namespace AntigravitySwitcher
                 BorderThickness = new Thickness(1),
                 FontSize = 12,
                 FontWeight = FontWeights.SemiBold,
-                Cursor = Cursors.Hand
+                Cursor = Cursors.Hand,
+                Template = BuildCustomButtonTemplate(8)
             };
-            b.Resources.Add(typeof(Border), CreateRoundedStyle(8));
-            return b;
-        }
-
-        private static Style CreateRoundedStyle(double radius)
-        {
-            var st = new Style(typeof(Border));
-            st.Setters.Add(new Setter(Border.CornerRadiusProperty, new CornerRadius(radius)));
-            return st;
         }
 
         private async Task RefreshAccountsAndQuotasAsync()
@@ -1140,7 +1245,7 @@ namespace AntigravitySwitcher
             var card = new Border
             {
                 Background = _bgCard,
-                BorderBrush = acc.IsActive ? RedPrimary : _borderSubtle,
+                BorderBrush = acc.IsActive ? _borderStrong : _borderSubtle,
                 BorderThickness = new Thickness(acc.IsActive ? 1.5 : 1),
                 CornerRadius = new CornerRadius(12),
                 Padding = new Thickness(16),
@@ -1168,15 +1273,25 @@ namespace AntigravitySwitcher
             {
                 var badge = new Border
                 {
-                    Background = _redTint,
-                    BorderBrush = RedPrimary,
+                    Background = _bgElevated,
+                    BorderBrush = _borderStrong,
                     BorderThickness = new Thickness(1),
                     CornerRadius = new CornerRadius(6),
                     Padding = new Thickness(8, 2, 8, 2),
                     Margin = new Thickness(10, 0, 0, 0),
                     VerticalAlignment = VerticalAlignment.Center
                 };
-                badge.Child = new TextBlock { Text = "ACTIVE", FontSize = 10.5, FontWeight = FontWeights.Bold, Foreground = RedPrimary };
+                var badgeRow = new StackPanel { Orientation = Orientation.Horizontal };
+                badgeRow.Children.Add(new Ellipse
+                {
+                    Width = 6,
+                    Height = 6,
+                    Fill = RedPrimary,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Margin = new Thickness(0, 0, 5, 0)
+                });
+                badgeRow.Children.Add(new TextBlock { Text = "ACTIVE", FontSize = 10.5, FontWeight = FontWeights.Bold, Foreground = _inkPrimary });
+                badge.Child = badgeRow;
                 nameRow.Children.Add(badge);
             }
 
@@ -1221,8 +1336,7 @@ namespace AntigravitySwitcher
             var btnRow = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
             if (!acc.IsActive)
             {
-                var swBtn = MakeSecondaryButton("Switch");
-                swBtn.BorderBrush = RedPrimary;
+                var swBtn = MakePillButton("Switch", true);
                 swBtn.Margin = new Thickness(0, 0, 8, 0);
                 swBtn.Click += (s, e) => HandleSwitchToAccount(acc);
                 btnRow.Children.Add(swBtn);
@@ -1595,18 +1709,32 @@ namespace AntigravitySwitcher
             _lsShortStatus = string.Format("LS Port {0}{1}", t.DaemonPort, t.IsRunning ? " (Running)" : "");
             UpdateHeaderStatusLine();
 
-            _updatingCombo = true;
-            try
+            _convMenu.Items.Clear();
+            string selectedText = "Select conversation...";
+            foreach (var c in t.Conversations)
             {
-                _conversationCombo.ItemsSource = t.Conversations;
-                _conversationCombo.DisplayMemberPath = "DisplayLine";
-                if (!string.IsNullOrEmpty(t.CascadeId))
+                var convItem = c;
+                bool isSel = string.Equals(c.CascadeId, t.CascadeId, StringComparison.OrdinalIgnoreCase);
+                if (isSel) selectedText = c.DisplayLine;
+                var mi = new MenuItem
                 {
-                    var sel = t.Conversations.FirstOrDefault(c => string.Equals(c.CascadeId, t.CascadeId, StringComparison.OrdinalIgnoreCase));
-                    if (sel != null) _conversationCombo.SelectedItem = sel;
-                }
+                    Header = c.DisplayLine,
+                    Background = isSel ? _bgSub : _bgElevated,
+                    Foreground = _inkPrimary,
+                    FontWeight = isSel ? FontWeights.Bold : FontWeights.Normal
+                };
+                mi.Click += async (s, e) =>
+                {
+                    _settings.SelectedCascadeId = convItem.CascadeId;
+                    _settings.AutoFollowConversation = false;
+                    _autoFollowBtn.IsChecked = false;
+                    UpdateToggleVisual(_autoFollowBtn, "Auto-follow");
+                    SaveCurrentSettings();
+                    await PollContextTelemetryAsync();
+                };
+                _convMenu.Items.Add(mi);
             }
-            finally { _updatingCombo = false; }
+            _convPickerBtn.Content = selectedText + "  ▾";
 
             _ctxModelLabel.Text = string.Format("{0}  •  {1}", t.ConversationTitle ?? "", t.ModelDisplayName ?? "");
             _ctxTokensLabel.Text = string.Format("Context Occupancy: {0:N0} / {1:N0} tokens", t.TotalContextTokens, t.ContextLimitTokens);
@@ -1626,7 +1754,7 @@ namespace AntigravitySwitcher
 
             _compactNowBtn.IsEnabled = !string.IsNullOrEmpty(t.CascadeId) && !t.IsRunning;
             if (t.IsRunning)
-                _compactFeedbackText.Text = "Turn is currently running — Compact unlocks as soon as generation finishes.";
+                _compactFeedbackText.Text = "Turn is currently running — Compact unlocks when idle.";
 
             RenderPerTaskList(t.Tasks);
         }
@@ -1636,13 +1764,13 @@ namespace AntigravitySwitcher
             if (_acSummaryText == null) return;
             bool isTok = string.Equals(_settings.AutoCompactMode, "tokens", StringComparison.OrdinalIgnoreCase);
 
-            _acModePctBtn.Background = !isTok ? _redTint : _bgSub;
-            _acModePctBtn.BorderBrush = !isTok ? RedPrimary : _borderSubtle;
-            _acModePctBtn.Foreground = !isTok ? RedPrimary : _inkMuted;
+            _acModePctBtn.Background = !isTok ? _bgElevated : _bgSub;
+            _acModePctBtn.BorderBrush = !isTok ? _borderStrong : _borderSubtle;
+            _acModePctBtn.Foreground = !isTok ? _inkPrimary : _inkMuted;
 
-            _acModeTokBtn.Background = isTok ? _redTint : _bgSub;
-            _acModeTokBtn.BorderBrush = isTok ? RedPrimary : _borderSubtle;
-            _acModeTokBtn.Foreground = isTok ? RedPrimary : _inkMuted;
+            _acModeTokBtn.Background = isTok ? _bgElevated : _bgSub;
+            _acModeTokBtn.BorderBrush = isTok ? _borderStrong : _borderSubtle;
+            _acModeTokBtn.Foreground = isTok ? _inkPrimary : _inkMuted;
 
             _acSummaryText.Text = _settings.AutoCompactEnabled
                 ? (isTok
@@ -1659,17 +1787,8 @@ namespace AntigravitySwitcher
             foreach (int p in presets)
             {
                 bool active = isTok ? ((_settings.AutoCompactThresholdTokens / 1000) == p) : (_settings.AutoCompactThresholdPct == p);
-                var b = MakeSecondaryButton(isTok ? (p + "k") : (p + "%"));
-                if (active)
-                {
-                    b.Background = _redTint;
-                    b.BorderBrush = RedPrimary;
-                    b.Foreground = RedPrimary;
-                }
-                else
-                {
-                    b.Foreground = _inkMuted;
-                }
+                var b = MakePillButton(isTok ? (p + "k") : (p + "%"), active);
+                if (!active) b.Foreground = _inkMuted;
                 b.Margin = new Thickness(0, 0, 5, 0);
                 int val = p;
                 b.Click += (s, e) =>
@@ -1732,16 +1851,37 @@ namespace AntigravitySwitcher
                 });
 
                 bool isNeg = t.ContextDeltaTokens < 0;
-                var deltaBadge = new TextBlock
+                var badgeWrap = new Border
                 {
-                    Text = isNeg ? ("Compacted " + FormatCompactK(t.ContextDeltaTokens)) : ("+" + FormatCompactK(t.ContextDeltaTokens) + " ctx"),
-                    Foreground = isNeg ? RedPrimary : _inkMuted,
-                    FontSize = 11.5,
-                    FontWeight = FontWeights.Bold,
+                    Background = _bgElevated,
+                    BorderBrush = isNeg ? _borderStrong : _borderSubtle,
+                    BorderThickness = new Thickness(1),
+                    CornerRadius = new CornerRadius(5),
+                    Padding = new Thickness(6, 1, 6, 1),
                     Margin = new Thickness(10, 0, 0, 0)
                 };
-                Grid.SetColumn(deltaBadge, 1);
-                top.Children.Add(deltaBadge);
+                var badgeRow = new StackPanel { Orientation = Orientation.Horizontal };
+                if (isNeg)
+                {
+                    badgeRow.Children.Add(new Ellipse
+                    {
+                        Width = 5,
+                        Height = 5,
+                        Fill = RedPrimary,
+                        VerticalAlignment = VerticalAlignment.Center,
+                        Margin = new Thickness(0, 0, 5, 0)
+                    });
+                }
+                badgeRow.Children.Add(new TextBlock
+                {
+                    Text = isNeg ? (FormatCompactK(t.ContextDeltaTokens) + " saved") : ("+" + FormatCompactK(t.ContextDeltaTokens) + " ctx"),
+                    Foreground = isNeg ? _inkPrimary : _inkMuted,
+                    FontSize = 11,
+                    FontWeight = FontWeights.Bold
+                });
+                badgeWrap.Child = badgeRow;
+                Grid.SetColumn(badgeWrap, 1);
+                top.Children.Add(badgeWrap);
                 sp.Children.Add(top);
 
                 sp.Children.Add(new TextBlock
@@ -1759,7 +1899,7 @@ namespace AntigravitySwitcher
                 track.Children.Add(new Border
                 {
                     Background = _barNormal,
-                    Opacity = 0.55,
+                    Opacity = 0.6,
                     CornerRadius = new CornerRadius(2),
                     HorizontalAlignment = HorizontalAlignment.Left,
                     Width = Math.Max(8, 760.0 * ((double)t.NewTokensUsed / maxNew))
@@ -1857,7 +1997,8 @@ namespace AntigravitySwitcher
                 Padding = new Thickness(4),
                 Background = _bgSub,
                 Foreground = _inkPrimary,
-                BorderBrush = _borderSubtle
+                BorderBrush = _borderSubtle,
+                CaretBrush = _inkPrimary
             };
             sp.Children.Add(tb);
             var btns = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 12, 0, 0) };

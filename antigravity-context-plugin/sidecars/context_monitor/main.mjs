@@ -403,214 +403,288 @@ async function collectState(preferredCascadeId, skipAutoCompact = false) {
 }
 
 const HTML_PAGE = `<!doctype html>
-<html lang="en" data-theme="dark">
+<html lang="en" data-pds-theme="dark">
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1" />
 <title>Context &amp; Compact</title>
 <script src="/preload.js"></script>
 <style>
-  :root, [data-theme="dark"] {
-    --bg: #0c0c0d;
-    --card: rgba(22, 22, 24, 0.86);
-    --sub: #1e1e21;
-    --border: #2c2c30;
-    --fg: #f5f5f4;
-    --muted: #9e9c96;
-    --bar: #e5e5e3;
-    --red: #dc2626;
-    --red-hover: #ef4444;
-    --red-tint: rgba(220, 38, 38, 0.14);
-    --dot: rgba(245, 245, 244, 0.055);
-    --aura-red: rgba(220, 38, 38, 0.14);
-    --aura-neu: rgba(245, 245, 244, 0.03);
+  html[data-pds-theme="dark"], :root {
+    --pds-bg: #0D0D0F;
+    --pds-card: rgba(21, 21, 24, 0.92);
+    --pds-sub: #1C1C20;
+    --pds-elevated: #28282E;
+    --pds-border: #303036;
+    --pds-border-strong: #4A4A52;
+    --pds-ink: #F5F5F4;
+    --pds-ink-2: #B8B5AD;
+    --pds-ink-3: #8E8B84;
+    --pds-bar: #ECECE9;
+    --pds-red: #E51937;
+    --pds-red-top: #F22442;
+    --pds-red-bot: #C8102B;
+    --pds-red-glow: rgba(229, 25, 55, 0.16);
+    --pds-dot: rgba(245, 245, 244, 0.055);
+    --pds-aura-neu: rgba(245, 245, 244, 0.035);
+    --pds-select-bg: #1C1C20;
   }
-  [data-theme="light"] {
-    --bg: #f3f1ec;
-    --card: rgba(250, 249, 246, 0.88);
-    --sub: #eae6df;
-    --border: #d5d0c6;
-    --fg: #171717;
-    --muted: #66625b;
-    --bar: #262626;
-    --red: #dc2626;
-    --red-hover: #b91c1c;
-    --red-tint: rgba(220, 38, 38, 0.11);
-    --dot: rgba(23, 23, 23, 0.06);
-    --aura-red: rgba(220, 38, 38, 0.10);
-    --aura-neu: rgba(23, 23, 23, 0.035);
+  html[data-pds-theme="light"] {
+    --pds-bg: #F3F1EC;
+    --pds-card: rgba(252, 251, 248, 0.94);
+    --pds-sub: #EAE6DF;
+    --pds-elevated: #FFFFFF;
+    --pds-border: #CFCAC0;
+    --pds-border-strong: #9E988E;
+    --pds-ink: #161616;
+    --pds-ink-2: #4F4C46;
+    --pds-ink-3: #6E6A63;
+    --pds-bar: #222224;
+    --pds-red: #D91430;
+    --pds-red-top: #E51937;
+    --pds-red-bot: #B80E26;
+    --pds-red-glow: rgba(229, 25, 55, 0.10);
+    --pds-dot: rgba(23, 23, 23, 0.06);
+    --pds-aura-neu: rgba(23, 23, 23, 0.035);
+    --pds-select-bg: #EAE6DF;
   }
   * { box-sizing: border-box; }
-  body {
-    margin: 0; padding: 12px;
-    background: var(--bg); color: var(--fg);
-    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-    font-size: 12.5px; line-height: 1.4;
+  html, body {
+    margin: 0 !important;
+    padding: 0 !important;
+    background: var(--pds-bg) !important;
+    color: var(--pds-ink) !important;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif !important;
+    font-size: 12.5px;
+    line-height: 1.45;
     min-height: 100vh;
   }
-  .ambient-stage {
+  .pds-ambient {
     position: fixed; inset: 0; pointer-events: none; z-index: 0; overflow: hidden;
   }
-  .aura-r {
+  .pds-aura-r {
     position: absolute; width: 340px; height: 340px; top: -120px; right: -90px;
     border-radius: 50%;
-    background: radial-gradient(circle, var(--aura-red) 0%, transparent 70%);
-    animation: drift 22s ease-in-out infinite alternate;
+    background: radial-gradient(circle, var(--pds-red-glow) 0%, transparent 70%);
+    animation: pdsDrift 22s ease-in-out infinite alternate;
     will-change: transform;
   }
-  .aura-n {
+  .pds-aura-n {
     position: absolute; width: 280px; height: 280px; bottom: -110px; left: -80px;
     border-radius: 50%;
-    background: radial-gradient(circle, var(--aura-neu) 0%, transparent 72%);
-    animation: drift 28s ease-in-out infinite alternate-reverse;
+    background: radial-gradient(circle, var(--pds-aura-neu) 0%, transparent 72%);
+    animation: pdsDrift 28s ease-in-out infinite alternate-reverse;
     will-change: transform;
   }
-  .texture-overlay {
+  .pds-texture {
     position: fixed; inset: 0; pointer-events: none; z-index: 1;
     background-image:
-      radial-gradient(var(--dot) 1px, transparent 1px),
+      radial-gradient(var(--pds-dot) 1px, transparent 1px),
       url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.045'/%3E%3C/svg%3E");
     background-size: 18px 18px, 160px 160px;
   }
-  @keyframes drift {
+  @keyframes pdsDrift {
     0%   { transform: translate3d(0, 0, 0) scale(1); }
     50%  { transform: translate3d(-28px, 22px, 0) scale(1.06); }
     100% { transform: translate3d(18px, -16px, 0) scale(0.96); }
   }
   @media (prefers-reduced-motion: reduce) {
-    .aura-r, .aura-n { animation: none !important; }
+    .pds-aura-r, .pds-aura-n { animation: none !important; }
   }
-  .shell { position: relative; z-index: 2; }
-  .topbar {
+  .pds-shell { position: relative; z-index: 2; padding: 14px; color: var(--pds-ink); }
+  .pds-topbar {
     display: flex; align-items: center; justify-content: space-between;
-    margin-bottom: 10px; padding: 2px 2px 4px;
+    margin-bottom: 12px; padding: 0 2px;
   }
-  .brand-row { display: flex; align-items: center; gap: 7px; font-weight: 700; font-size: 13px; }
-  .brand-dot { width: 7px; height: 15px; border-radius: 2px; background: var(--red); }
-  .card {
-    background: var(--card); border: 1px solid var(--border);
-    border-radius: 10px; padding: 12px; margin-bottom: 10px;
+  .pds-brand { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 13px; color: var(--pds-ink); }
+  .pds-brand-mark { width: 6px; height: 15px; border-radius: 2px; background: var(--pds-red); flex-shrink: 0; }
+  .pds-card {
+    background: var(--pds-card); border: 1px solid var(--pds-border);
+    border-radius: 11px; padding: 13px; margin-bottom: 11px; color: var(--pds-ink);
   }
-  .row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-  .title { font-size: 13px; font-weight: 700; }
-  .muted { color: var(--muted); font-size: 11px; }
-  select {
-    width: 100%; background: var(--sub); color: var(--fg);
-    border: 1px solid var(--border); border-radius: 6px;
-    padding: 5px 8px; font-size: 11.5px; margin-top: 6px;
+  .pds-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .pds-title { font-size: 13px; font-weight: 700; color: var(--pds-ink); }
+  .pds-subtext { color: var(--pds-ink-2); font-size: 11.5px; }
+  .pds-hint { color: var(--pds-ink-3); font-size: 11px; }
+  .pds-select-wrap { position: relative; margin-top: 6px; }
+  .pds-select {
+    width: 100%; appearance: none; -webkit-appearance: none;
+    background-color: var(--pds-select-bg) !important;
+    color: var(--pds-ink) !important;
+    border: 1px solid var(--pds-border); border-radius: 7px;
+    padding: 6px 28px 6px 9px; font-size: 11.5px; font-family: inherit; cursor: pointer;
   }
-  .big-pct { font-size: 22px; font-weight: 800; color: var(--fg); }
-  .big-pct.critical { color: var(--red); }
-  .bar-wrap {
-    position: relative; height: 9px; background: var(--sub);
-    border: 1px solid var(--border); border-radius: 99px;
-    overflow: hidden; margin: 8px 0;
+  .pds-select:focus { outline: none; border-color: var(--pds-border-strong); }
+  .pds-select option { background-color: var(--pds-select-bg); color: var(--pds-ink); }
+  .pds-select-chev {
+    position: absolute; right: 9px; top: 50%; transform: translateY(-50%);
+    pointer-events: none; color: var(--pds-ink-2); font-size: 10px;
   }
-  .bar-fill { height: 100%; background: var(--bar); border-radius: 99px; transition: width .25s ease; }
-  .bar-fill.critical { background: var(--red); }
-  .bar-marker {
+  .pds-pct { font-size: 23px; font-weight: 800; color: var(--pds-ink); letter-spacing: -0.02em; }
+  .pds-pct.critical { color: var(--pds-red); }
+  .pds-bar-wrap {
+    position: relative; height: 9px; background: var(--pds-sub);
+    border: 1px solid var(--pds-border); border-radius: 99px;
+    overflow: hidden; margin: 9px 0 11px;
+  }
+  .pds-bar-fill { height: 100%; background: var(--pds-bar); border-radius: 99px; transition: width .25s ease; }
+  .pds-bar-fill.critical { background: var(--pds-red); }
+  .pds-bar-marker {
     position: absolute; top: 0; bottom: 0; width: 2px;
-    background: var(--red); z-index: 2; display: none;
+    background: var(--pds-red); z-index: 2; display: none;
   }
-  .btn {
-    border: 1px solid var(--border); border-radius: 7px; padding: 7px 12px;
-    font-size: 12px; font-weight: 600; cursor: pointer;
-    background: var(--sub); color: var(--fg);
+  .pds-btn-compact {
+    width: 100%; height: 38px; border-radius: 9px; padding: 0 14px;
+    font-size: 12.5px; font-weight: 600; font-family: inherit; cursor: pointer;
+    display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+    color: #FFFFFF;
+    background: linear-gradient(180deg, var(--pds-red-top) 0%, var(--pds-red-bot) 100%);
+    border: 1px solid var(--pds-red);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,0.22), 0 4px 14px rgba(229, 25, 55, 0.24);
+    transition: filter 0.15s ease, transform 0.1s ease;
   }
-  .btn:disabled { opacity: 0.45; cursor: not-allowed; }
-  .btn-compact {
-    width: 100%; background: var(--red); border-color: var(--red); color: #fff;
-    padding: 8px 12px; font-size: 12.5px; margin-top: 4px;
+  .pds-btn-compact:hover:not(:disabled) { filter: brightness(1.07); }
+  .pds-btn-compact:active:not(:disabled) { transform: translateY(1px); }
+  .pds-btn-compact:disabled,
+  .pds-btn-compact.is-busy {
+    background: var(--pds-sub);
+    border-color: var(--pds-border);
+    color: var(--pds-ink-2);
+    box-shadow: none;
+    cursor: not-allowed;
+    opacity: 1;
   }
-  .btn-compact:hover:not(:disabled) { background: var(--red-hover); }
-  .pill {
-    border: 1px solid var(--border); background: var(--sub); color: var(--muted);
-    border-radius: 6px; padding: 3px 8px; font-size: 11px; cursor: pointer;
+  .pds-busy-dot {
+    width: 6px; height: 6px; border-radius: 50%; background: var(--pds-red); display: inline-block;
   }
-  .pill.active { background: var(--red-tint); color: var(--red); border-color: var(--red); font-weight: 700; }
-  .presets { display: flex; gap: 5px; flex-wrap: wrap; margin-top: 8px; }
-  .custom-input {
-    width: 72px; background: var(--sub); color: var(--fg);
-    border: 1px solid var(--border); border-radius: 6px;
-    padding: 3px 6px; font-size: 11px;
+  .pds-pill {
+    display: inline-flex; align-items: center; gap: 5px;
+    border: 1px solid var(--pds-border); background: var(--pds-sub); color: var(--pds-ink-2);
+    border-radius: 7px; padding: 4px 9px; font-size: 11px; font-weight: 600;
+    font-family: inherit; cursor: pointer; transition: border-color 0.15s ease, background 0.15s ease;
   }
-  .task-item {
-    background: var(--sub); border: 1px solid var(--border);
-    border-radius: 8px; padding: 8px 10px; margin-top: 7px;
+  .pds-pill:hover { border-color: var(--pds-border-strong); color: var(--pds-ink); }
+  .pds-pill.active {
+    background: var(--pds-elevated);
+    color: var(--pds-ink);
+    border-color: var(--pds-border-strong);
+    font-weight: 700;
   }
-  .task-title { font-size: 12px; font-weight: 600; color: var(--fg); word-break: break-word; }
-  .badge {
-    font-size: 10.5px; font-weight: 700; padding: 2px 6px;
-    border-radius: 5px; white-space: nowrap;
-    background: var(--card); border: 1px solid var(--border); color: var(--muted);
+  .pds-pill.active::before {
+    content: "";
+    width: 5px; height: 5px; border-radius: 50%;
+    background: var(--pds-red); flex-shrink: 0;
   }
-  .badge.compacted { background: var(--red-tint); border-color: var(--red); color: var(--red); }
-  .task-bar { height: 4px; background: var(--bg); border-radius: 99px; margin-top: 6px; overflow: hidden; }
-  .task-bar-fill { height: 100%; background: var(--bar); opacity: 0.55; }
-  label.chk { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; cursor: pointer; }
+  .pds-switch {
+    display: inline-flex; align-items: center; gap: 6px;
+    border: 1px solid var(--pds-border); background: var(--pds-sub); color: var(--pds-ink-2);
+    border-radius: 99px; padding: 3px 9px; font-size: 11px; font-weight: 600;
+    font-family: inherit; cursor: pointer;
+  }
+  .pds-switch-dot {
+    width: 6px; height: 6px; border-radius: 50%; background: var(--pds-ink-3);
+  }
+  .pds-switch.on {
+    background: var(--pds-elevated); border-color: var(--pds-border-strong); color: var(--pds-ink);
+  }
+  .pds-switch.on .pds-switch-dot { background: var(--pds-red); }
+  .pds-presets { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 9px; }
+  .pds-input {
+    width: 68px; background: var(--pds-sub); color: var(--pds-ink);
+    border: 1px solid var(--pds-border); border-radius: 7px;
+    padding: 4px 7px; font-size: 11.5px; font-family: inherit;
+  }
+  .pds-input:focus { outline: none; border-color: var(--pds-border-strong); }
+  .pds-task {
+    background: var(--pds-sub); border: 1px solid var(--pds-border);
+    border-radius: 9px; padding: 9px 10px; margin-top: 8px;
+  }
+  .pds-task-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+  .pds-task-left { display: flex; align-items: baseline; gap: 6px; min-width: 0; flex: 1; }
+  .pds-task-num {
+    font-size: 10.5px; font-weight: 700; color: var(--pds-ink-2);
+    background: var(--pds-elevated); border: 1px solid var(--pds-border);
+    border-radius: 5px; padding: 1px 5px; flex-shrink: 0;
+  }
+  .pds-task-title { font-size: 12px; font-weight: 600; color: var(--pds-ink); word-break: break-word; }
+  .pds-badge {
+    display: inline-flex; align-items: center; gap: 5px;
+    font-size: 10.5px; font-weight: 700; padding: 2px 7px;
+    border-radius: 6px; white-space: nowrap; flex-shrink: 0;
+    background: var(--pds-elevated); border: 1px solid var(--pds-border); color: var(--pds-ink-2);
+  }
+  .pds-badge.compacted { color: var(--pds-ink); border-color: var(--pds-border-strong); }
+  .pds-badge.compacted::before {
+    content: ""; width: 5px; height: 5px; border-radius: 50%; background: var(--pds-red);
+  }
+  .pds-task-bar { height: 4px; background: var(--pds-bg); border-radius: 99px; margin-top: 7px; overflow: hidden; }
+  .pds-task-bar-fill { height: 100%; background: var(--pds-bar); opacity: 0.6; }
 </style>
 </head>
 <body>
-  <div class="ambient-stage" aria-hidden="true">
-    <div class="aura-r"></div>
-    <div class="aura-n"></div>
+  <div class="pds-ambient" aria-hidden="true">
+    <div class="pds-aura-r"></div>
+    <div class="pds-aura-n"></div>
   </div>
-  <div class="texture-overlay" aria-hidden="true"></div>
+  <div class="pds-texture" aria-hidden="true"></div>
 
-  <div class="shell">
-    <div class="topbar">
-      <div class="brand-row"><span class="brand-dot"></span><span>Context &amp; Compact</span></div>
-      <button class="pill" id="themeToggleBtn">Dark</button>
+  <div class="pds-shell">
+    <div class="pds-topbar">
+      <div class="pds-brand"><span class="pds-brand-mark"></span><span>Context &amp; Compact</span></div>
+      <button type="button" class="pds-pill" id="themeToggleBtn">Dark</button>
     </div>
 
-    <div class="card">
-      <div class="row">
+    <div class="pds-card">
+      <div class="pds-row">
         <div>
-          <div class="title" id="modelName">Context Window</div>
-          <div class="muted" id="tokenNumbers">Loading...</div>
+          <div class="pds-title" id="modelName">Context Window</div>
+          <div class="pds-subtext" id="tokenNumbers" style="margin-top:2px;">Loading...</div>
         </div>
-        <div class="big-pct" id="pctLabel">--%</div>
+        <div class="pds-pct" id="pctLabel">--%</div>
       </div>
-      <div class="bar-wrap">
-        <div class="bar-fill" id="barFill" style="width:0%"></div>
-        <div class="bar-marker" id="barMarker"></div>
+      <div class="pds-bar-wrap">
+        <div class="pds-bar-fill" id="barFill" style="width:0%"></div>
+        <div class="pds-bar-marker" id="barMarker"></div>
       </div>
-      <button class="btn btn-compact" id="compactBtn">Compact Now (/compact)</button>
-      <div class="muted" id="compactStatus" style="margin-top:6px;"></div>
-      <div style="margin-top:8px;">
-        <div class="row">
-          <span class="muted">Conversation</span>
-          <label class="chk"><input type="checkbox" id="autoFollowChk" checked /> Auto-follow</label>
+      <button type="button" class="pds-btn-compact" id="compactBtn">Compact Now (/compact)</button>
+      <div class="pds-hint" id="compactStatus" style="margin-top:6px;"></div>
+      <div style="margin-top:10px;">
+        <div class="pds-row">
+          <span class="pds-subtext">Conversation</span>
+          <button type="button" class="pds-switch on" id="autoFollowBtn"><span class="pds-switch-dot"></span><span>Auto-follow</span></button>
         </div>
-        <select id="convSelect"></select>
+        <div class="pds-select-wrap">
+          <select class="pds-select" id="convSelect"></select>
+          <span class="pds-select-chev">&#9662;</span>
+        </div>
       </div>
     </div>
 
-    <div class="card">
-      <div class="row">
+    <div class="pds-card">
+      <div class="pds-row">
         <div>
-          <div class="title">Auto-Compact</div>
-          <div class="muted" id="acSummary">Off</div>
+          <div class="pds-title">Auto-Compact</div>
+          <div class="pds-subtext" id="acSummary" style="margin-top:2px;">Off</div>
         </div>
-        <button class="pill" id="acToggleBtn">OFF</button>
+        <button type="button" class="pds-pill" id="acToggleBtn">OFF</button>
       </div>
-      <div class="row" style="margin-top:8px;">
-        <div style="display:flex;gap:5px;">
-          <button class="pill active" id="modePctBtn">% Percent</button>
-          <button class="pill" id="modeTokBtn">k Tokens</button>
+      <div class="pds-row" style="margin-top:10px;">
+        <div style="display:flex;gap:6px;">
+          <button type="button" class="pds-pill active" id="modePctBtn">% Percent</button>
+          <button type="button" class="pds-pill" id="modeTokBtn">k Tokens</button>
         </div>
-        <div style="display:flex;align-items:center;gap:4px;">
-          <input class="custom-input" id="customValInput" type="number" />
-          <button class="pill" id="applyCustomBtn">Set</button>
+        <div style="display:flex;align-items:center;gap:5px;">
+          <input class="pds-input" id="customValInput" type="number" />
+          <button type="button" class="pds-pill" id="applyCustomBtn">Set</button>
         </div>
       </div>
-      <div class="presets" id="presetsRow"></div>
+      <div class="pds-presets" id="presetsRow"></div>
     </div>
 
-    <div class="card">
-      <div class="row">
-        <div class="title">Per-Task Token Usage</div>
-        <span class="muted" id="taskCountBadge">0 tasks</span>
+    <div class="pds-card">
+      <div class="pds-row">
+        <div class="pds-title">Per-Task Token Usage</div>
+        <span class="pds-subtext" id="taskCountBadge">0 tasks</span>
       </div>
       <div id="tasksList" style="margin-top:4px;"></div>
     </div>
@@ -633,7 +707,7 @@ const HTML_PAGE = `<!doctype html>
 
   function applyTheme(theme) {
     const t = theme === 'light' ? 'light' : 'dark';
-    document.documentElement.setAttribute('data-theme', t);
+    document.documentElement.setAttribute('data-pds-theme', t);
     const btn = document.getElementById('themeToggleBtn');
     if (btn) btn.textContent = t === 'light' ? 'Light' : 'Dark';
   }
@@ -675,7 +749,8 @@ const HTML_PAGE = `<!doctype html>
     const list = isTok ? [100, 150, 200, 300, 500] : [30, 45, 60, 75, 85];
     for (const v of list) {
       const b = document.createElement('button');
-      b.className = 'pill' + ((isTok ? Math.round(s.AutoCompactThresholdTokens / 1000) === v : s.AutoCompactThresholdPct === v) ? ' active' : '');
+      b.type = 'button';
+      b.className = 'pds-pill' + ((isTok ? Math.round(s.AutoCompactThresholdTokens / 1000) === v : s.AutoCompactThresholdPct === v) ? ' active' : '');
       b.textContent = isTok ? (v + 'k') : (v + '%');
       b.onclick = () => saveSettings(isTok
         ? { AutoCompactEnabled: true, AutoCompactMode: 'tokens', AutoCompactThresholdTokens: v * 1000 }
@@ -695,10 +770,13 @@ const HTML_PAGE = `<!doctype html>
 
   function renderState(st) {
     latestState = st;
+    const cBtn = document.getElementById('compactBtn');
     if (!st.connected) {
       document.getElementById('modelName').textContent = 'Offline';
       document.getElementById('tokenNumbers').textContent = st.error || 'Waiting for Antigravity...';
-      document.getElementById('compactBtn').disabled = true;
+      cBtn.disabled = true;
+      cBtn.classList.add('is-busy');
+      cBtn.textContent = 'Offline — Waiting for Antigravity';
       return;
     }
 
@@ -717,12 +795,15 @@ const HTML_PAGE = `<!doctype html>
     fill.style.width = Math.min(100, pct) + '%';
     fill.classList.toggle('critical', isCritical);
 
-    const cBtn = document.getElementById('compactBtn');
-    cBtn.disabled = !st.cascadeId || st.isRunning;
+    const busy = !st.cascadeId || st.isRunning;
+    cBtn.disabled = busy;
+    cBtn.classList.toggle('is-busy', busy);
     if (st.isRunning) {
-      document.getElementById('compactStatus').textContent = 'Generating response... Compact unlocks when idle.';
-    } else if (st.autoCompactNotice) {
-      document.getElementById('compactStatus').textContent = st.autoCompactNotice;
+      cBtn.innerHTML = '<span class="pds-busy-dot"></span><span>Generating... (Compact when idle)</span>';
+      document.getElementById('compactStatus').textContent = '';
+    } else {
+      cBtn.textContent = 'Compact Now (/compact)';
+      document.getElementById('compactStatus').textContent = st.autoCompactNotice || '';
     }
 
     if (sc && sc.ui && typeof sc.ui.setTabTitle === 'function') {
@@ -730,7 +811,6 @@ const HTML_PAGE = `<!doctype html>
     }
 
     const sel = document.getElementById('convSelect');
-    const prevVal = sel.value;
     sel.innerHTML = '';
     for (const c of st.conversations || []) {
       const opt = document.createElement('option');
@@ -741,7 +821,8 @@ const HTML_PAGE = `<!doctype html>
     }
     if (st.cascadeId && sel.value !== st.cascadeId) sel.value = st.cascadeId;
 
-    document.getElementById('autoFollowChk').checked = !!(st.settings && st.settings.AutoFollowConversation);
+    const afOn = !!(st.settings && st.settings.AutoFollowConversation);
+    document.getElementById('autoFollowBtn').classList.toggle('on', afOn);
     if (st.settings) renderAutoCompact(st.settings, st.contextLimitTokens);
 
     const tasks = st.tasks || [];
@@ -750,7 +831,7 @@ const HTML_PAGE = `<!doctype html>
     listEl.innerHTML = '';
     if (tasks.length === 0) {
       const empty = document.createElement('div');
-      empty.className = 'muted';
+      empty.className = 'pds-subtext';
       empty.textContent = 'No tasks recorded in this conversation yet.';
       listEl.appendChild(empty);
       return;
@@ -759,27 +840,37 @@ const HTML_PAGE = `<!doctype html>
     const maxNew = Math.max(1, ...tasks.map(t => t.newTokensUsed || 1));
     for (const t of tasks) {
       const item = document.createElement('div');
-      item.className = 'task-item';
+      item.className = 'pds-task';
 
       const top = document.createElement('div');
-      top.className = 'row';
-      const title = document.createElement('div');
-      title.className = 'task-title';
-      title.textContent = '#' + t.taskNumber + '  ' + t.title;
+      top.className = 'pds-task-head';
+
+      const left = document.createElement('div');
+      left.className = 'pds-task-left';
+      const numEl = document.createElement('span');
+      numEl.className = 'pds-task-num';
+      numEl.dir = 'ltr';
+      numEl.textContent = '#' + t.taskNumber;
+      const title = document.createElement('span');
+      title.className = 'pds-task-title';
+      title.dir = 'auto';
+      title.textContent = t.title;
+      left.appendChild(numEl);
+      left.appendChild(title);
 
       const badge = document.createElement('span');
       const isNeg = t.contextDeltaTokens < 0;
-      badge.className = 'badge' + (isNeg ? ' compacted' : '');
+      badge.className = 'pds-badge' + (isNeg ? ' compacted' : '');
       badge.textContent = isNeg
-        ? ('Compacted ' + fmtK(t.contextDeltaTokens))
+        ? (fmtK(t.contextDeltaTokens) + ' saved')
         : ('+' + fmtK(t.contextDeltaTokens) + ' ctx');
 
-      top.appendChild(title);
+      top.appendChild(left);
       top.appendChild(badge);
 
       const sub = document.createElement('div');
-      sub.className = 'muted';
-      sub.style.marginTop = '3px';
+      sub.className = 'pds-subtext';
+      sub.style.marginTop = '4px';
       sub.textContent =
         'New: ' + fmtK(t.newTokensUsed) +
         ' (In ' + fmtK(t.freshInputTokens) + ' + Out ' + fmtK(t.outputTokens) + ')' +
@@ -787,9 +878,9 @@ const HTML_PAGE = `<!doctype html>
         '  •  ' + t.callCount + ' call(s)';
 
       const bar = document.createElement('div');
-      bar.className = 'task-bar';
+      bar.className = 'pds-task-bar';
       const barFill = document.createElement('div');
-      barFill.className = 'task-bar-fill';
+      barFill.className = 'pds-task-bar-fill';
       barFill.style.width = Math.max(4, Math.round((t.newTokensUsed * 100) / maxNew)) + '%';
       bar.appendChild(barFill);
 
@@ -811,7 +902,9 @@ const HTML_PAGE = `<!doctype html>
 
   document.getElementById('compactBtn').onclick = async () => {
     if (!latestState || !latestState.cascadeId) return;
-    document.getElementById('compactBtn').disabled = true;
+    const cBtn = document.getElementById('compactBtn');
+    cBtn.disabled = true;
+    cBtn.classList.add('is-busy');
     document.getElementById('compactStatus').textContent = 'Sending /compact...';
     const res = await apiFetch('/api/compact', {
       method: 'POST',
@@ -844,8 +937,9 @@ const HTML_PAGE = `<!doctype html>
   document.getElementById('convSelect').onchange = (e) => {
     saveSettings({ AutoFollowConversation: false, SelectedCascadeId: e.target.value }).then(refresh);
   };
-  document.getElementById('autoFollowChk').onchange = (e) => {
-    saveSettings({ AutoFollowConversation: e.target.checked }).then(refresh);
+  document.getElementById('autoFollowBtn').onclick = () => {
+    const cur = !!(latestState && latestState.settings && latestState.settings.AutoFollowConversation);
+    saveSettings({ AutoFollowConversation: !cur }).then(refresh);
   };
 
   refresh();
