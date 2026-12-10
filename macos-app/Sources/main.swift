@@ -692,7 +692,7 @@ final class MacQuotaAndLsClient {
                 let sem = DispatchSemaphore(value: 0)
                 var out: [String: Any]? = nil
                 task.receive { res in
-                    if case .success(.string(txt)) = res,
+                    if case .success(.string(let txt)) = res,
                        let d = txt.data(using: .utf8),
                        let obj = try? JSONSerialization.jsonObject(with: d) as? [String: Any] {
                         out = obj
