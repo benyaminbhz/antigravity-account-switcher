@@ -182,7 +182,7 @@ function Switch-Account($accountKey) {
     $ok = [WinCred]::Write("gemini:antigravity", "antigravity", $token.Trim())
     if ($ok) {
         Restart-Antigravity
-        [System.Windows.Forms.MessageBox]::Show("Successfully switched to $accountKey!`n`nCreated by Rick Sanchez", "Antigravity Switcher", 0, 64) | Out-Null
+        [System.Windows.Forms.MessageBox]::Show("Successfully switched to $accountKey!`n`nCreated by Rick Sanchez", "Gravity Hub", 0, 64) | Out-Null
     } else {
         [System.Windows.Forms.MessageBox]::Show("Failed to write to Windows Credential Manager.", "Error", 0, 16) | Out-Null
     }
@@ -212,7 +212,7 @@ function Save-CurrentAccount {
     }
     $manifest | Add-Member -MemberType NoteProperty -Name $email -Value $newEntry -Force
     Save-Manifest $manifest
-    [System.Windows.Forms.MessageBox]::Show("Account '$email' saved successfully!", "Antigravity Switcher", 0, 64) | Out-Null
+    [System.Windows.Forms.MessageBox]::Show("Account '$email' saved successfully!", "Gravity Hub", 0, 64) | Out-Null
 }
 
 function Logout-And-Add {
@@ -230,7 +230,7 @@ function Logout-And-Add {
 
 function Show-AboutDialog {
     $msg = "🚀 Antigravity Account Switcher`n`n👨‍💻 Creator: $AuthorName`n🌐 GitHub: $GitHubRepoUrl`n`nWould you like to open the GitHub repository to give it a ⭐ Star?"
-    $ans = [System.Windows.Forms.MessageBox]::Show($msg, "About Antigravity Switcher", [System.Windows.Forms.MessageBoxButtons]::YesNo, [System.Windows.Forms.MessageBoxIcon]::Information)
+    $ans = [System.Windows.Forms.MessageBox]::Show($msg, "About Gravity Hub", [System.Windows.Forms.MessageBoxButtons]::YesNo, [System.Windows.Forms.MessageBoxIcon]::Information)
     if ($ans -eq [System.Windows.Forms.DialogResult]::Yes) {
         Start-Process $GitHubRepoUrl
     }

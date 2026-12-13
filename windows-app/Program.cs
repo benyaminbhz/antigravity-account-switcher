@@ -2,9 +2,15 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Reflection;
 using System.Text;
 using System.Threading.Tasks;
 using System.Windows;
+
+[assembly: AssemblyTitle("Gravity Hub")]
+[assembly: AssemblyProduct("Gravity Hub")]
+[assembly: AssemblyVersion("2.5.5.0")]
+[assembly: AssemblyFileVersion("2.5.5.0")]
 
 namespace AntigravitySwitcher
 {

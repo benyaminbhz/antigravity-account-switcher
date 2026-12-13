@@ -36,10 +36,15 @@ cp "$SCRIPT_DIR/Info.plist" "$CONTENTS_DIR/Info.plist"
 
 if [ -d "$REPO_ROOT/antigravity-context-plugin" ]; then
   mkdir -p "$RES_DIR/antigravity-context-plugin"
-  cp -R "$REPO_ROOT/antigravity-context-plugin/"* "$RES_DIR/antigravity-context-plugin/"
+  cp "$REPO_ROOT/antigravity-context-plugin/plugin.json" "$RES_DIR/antigravity-context-plugin/"
+  for sub in assets sidecars skills; do
+    if [ -d "$REPO_ROOT/antigravity-context-plugin/$sub" ]; then
+      cp -R "$REPO_ROOT/antigravity-context-plugin/$sub" "$RES_DIR/antigravity-context-plugin/"
+    fi
+  done
 fi
 
-# App icon: pre-rendered Gravity Hub iconset (half-painted Antigravity arch + pencil)
+# App icon: pre-rendered Gravity Hub iconset (transparent Antigravity-colored arch + wide white brush)
 iconutil -c icns "$SCRIPT_DIR/Resources/gravity-hub.iconset" -o "$RES_DIR/AppIcon.icns"
 
 codesign --force --deep --sign - "$APP_DIR"

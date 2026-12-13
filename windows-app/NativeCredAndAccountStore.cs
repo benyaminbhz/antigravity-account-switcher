@@ -114,9 +114,28 @@ namespace AntigravitySwitcher
 
         public static string ReadUtf8(string target)
         {
-            byte[] bytes = ReadRawBytes(target);
-            if (bytes == null || bytes.Length == 0) return null;
-            return Encoding.UTF8.GetString(bytes);
+            long ticks;
+            return ReadUtf8WithTimestamp(target, out ticks);
+        }
+
+        public static string ReadUtf8WithTimestamp(string target, out long lastWrittenTicks)
+        {
+            lastWrittenTicks = 0;
+            IntPtr credPtr;
+            if (!CredRead(target, 1, 0, out credPtr)) return null;
+            try
+            {
+                CREDENTIAL cred = (CREDENTIAL)Marshal.PtrToStructure(credPtr, typeof(CREDENTIAL));
+                lastWrittenTicks = (((long)cred.LastWritten.dwHighDateTime) << 32) | (uint)cred.LastWritten.dwLowDateTime;
+                if (cred.CredentialBlobSize <= 0 || cred.CredentialBlob == IntPtr.Zero) return null;
+                byte[] bytes = new byte[cred.CredentialBlobSize];
+                Marshal.Copy(cred.CredentialBlob, bytes, 0, cred.CredentialBlobSize);
+                return Encoding.UTF8.GetString(bytes);
+            }
+            finally
+            {
+                CredFree(credPtr);
+            }
         }
 
         public static bool WriteRawUtf8(string target, string username, string jsonSecret)
@@ -305,13 +324,41 @@ namespace AntigravitySwitcher
             return ser.Serialize(dict);
         }
 
+        public static string EnsureUnifiedFlag(string validJson)
+        {
+            try
+            {
+                var ser = CreateSerializer();
+                var dict = ser.DeserializeObject(validJson) as Dictionary<string, object>;
+                if (dict == null) return validJson;
+                if (!dict.ContainsKey("unified") || dict["unified"] == null)
+                {
+                    dict["unified"] = true;
+                    return ser.Serialize(dict);
+                }
+            }
+            catch { }
+            return validJson;
+        }
+
         public static string GetCurrentActiveRawJson()
         {
-            string raw = NativeCred.ReadUtf8("gemini:antigravity");
-            if (string.IsNullOrEmpty(raw))
-                raw = NativeCred.ReadUtf8("gemini");
-            if (string.IsNullOrEmpty(raw)) return null;
-            return NormalizeTokenPayload(raw);
+            string[] targets = new[] { "gemini:antigravity-unified", "gemini:antigravity", "gemini" };
+            string bestJson = null;
+            long bestTicks = -1;
+            foreach (string t in targets)
+            {
+                long ticks;
+                string raw = NativeCred.ReadUtf8WithTimestamp(t, out ticks);
+                if (string.IsNullOrEmpty(raw)) continue;
+                string norm = NormalizeTokenPayload(raw);
+                if (!string.IsNullOrEmpty(norm) && ticks >= bestTicks)
+                {
+                    bestTicks = ticks;
+                    bestJson = norm;
+                }
+            }
+            return bestJson;
         }
 
         public static AccountEntry GetCurrentActiveAccountPreview()
@@ -624,8 +671,9 @@ namespace AntigravitySwitcher
 
             StopAntigravityAndLanguageServerCleanly();
 
-            bool ok = NativeCred.WriteRawUtf8("gemini:antigravity", "antigravity", normalized);
-            if (!ok)
+            bool okLegacy = NativeCred.WriteRawUtf8("gemini:antigravity", "antigravity", normalized);
+            bool okUnified = NativeCred.WriteRawUtf8("gemini:antigravity-unified", "antigravity-unified", EnsureUnifiedFlag(normalized));
+            if (!okLegacy && !okUnified)
                 throw new InvalidOperationException("Failed to write credential to Windows Credential Manager.");
 
             UpdateAppStorageUsername(account.Email);
@@ -648,6 +696,7 @@ namespace AntigravitySwitcher
         public static void LogoutAndLaunchForNewSignIn(bool inAppOverlayMode = true)
         {
             StopAntigravityAndLanguageServerCleanly();
+            NativeCred.Delete("gemini:antigravity-unified");
             NativeCred.Delete("gemini:antigravity");
             NativeCred.Delete("gemini");
             string exe = FindAntigravityExe();

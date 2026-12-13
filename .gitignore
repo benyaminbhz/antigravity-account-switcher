@@ -1,3 +1,7 @@
+# Build outputs
+GravityHub.exe
+macos-app/dist/
+
 # Secrets and Credentials (NEVER COMMIT)
 *.token
 *.key
@@ -14,20 +18,9 @@ google_accounts.json
 Icon
 ._*
 
-# Python
-__pycache__/
-*.py[cod]
-*$py.class
-*.so
-.Python
-env/
-venv/
-.venv/
-
 # App build cache
 *.tmp
 *.log
-menubar-app/AntigravityMenuBar
 usage_cache.json
 usage_dashboard.html
 
