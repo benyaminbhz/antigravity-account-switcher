@@ -546,26 +546,33 @@ final class MacQuotaAndLsClient {
 
         var claude5h = 100.0
         var claude5hReset = "No active limit"
+        var claude5hISO = ""
         var claudeWk = 100.0
         var claudeWkReset = "No active limit"
-        if let buckets = summary?["buckets"] as? [[String: Any]] {
-            for b in buckets {
-                let bid = ((b["quotaId"] as? String) ?? (b["bucketId"] as? String) ?? "").lowercased()
-                let rem = (b["remainingFraction"] as? Double) ?? 0.0 // Protobuf3 omits 0.0
-                let rst = formatReset((b["resetTime"] as? String) ?? "")
-                if bid.contains("3p-5h") {
-                    claude5h = min(claude5h, rem * 100.0)
-                    claude5hReset = rst
-                } else if bid.contains("3p-weekly") {
-                    claudeWk = min(claudeWk, rem * 100.0)
-                    claudeWkReset = rst
-                }
+        var claudeWkISO = ""
+        // Current API nests buckets under groups[]; older responses had them at the top level.
+        var buckets = (summary?["buckets"] as? [[String: Any]]) ?? []
+        for g in (summary?["groups"] as? [[String: Any]]) ?? [] { buckets += (g["buckets"] as? [[String: Any]]) ?? [] }
+        for b in buckets {
+            let bid = ((b["quotaId"] as? String) ?? (b["bucketId"] as? String) ?? "").lowercased()
+            let rem = (b["remainingFraction"] as? Double) ?? 0.0 // Protobuf3 omits 0.0
+            let iso = (b["resetTime"] as? String) ?? ""
+            let rst = formatReset(iso)
+            if bid.contains("3p-5h") {
+                claude5h = min(claude5h, rem * 100.0)
+                claude5hReset = rst
+                claude5hISO = iso
+            } else if bid.contains("3p-weekly") {
+                claudeWk = min(claudeWk, rem * 100.0)
+                claudeWkReset = rst
+                claudeWkISO = iso
             }
         }
 
         var modelsList: [[String: Any]] = []
         var geminiRem = 100.0
         var geminiReset = "No active limit"
+        var geminiISO = ""
         if let modelsDict = modelsRes?["models"] as? [String: [String: Any]] {
             for (mId, mInfo) in modelsDict {
                 if (mInfo["isInternal"] as? Bool) == true { continue }
@@ -582,6 +589,7 @@ final class MacQuotaAndLsClient {
                     if remPct < geminiRem {
                         geminiRem = remPct
                         geminiReset = rstSum
+                        geminiISO = rstRaw
                     }
                 }
                 modelsList.append([
@@ -604,11 +612,14 @@ final class MacQuotaAndLsClient {
             "claude5hResetSummary": claude5hReset,
             "claudeWeeklyRemainingPct": (claudeWk * 10).rounded() / 10,
             "claudeWeeklyResetSummary": claudeWkReset,
+            "geminiResetISO": geminiISO,
+            "claude5hResetISO": claude5hISO,
+            "claudeWeeklyResetISO": claudeWkISO,
             "models": modelsList
         ]
     }
 
-    private func formatReset(_ iso: String) -> String {
+    func formatReset(_ iso: String) -> String {
         if iso.isEmpty { return "No active limit" }
         let f = ISO8601DateFormatter()
         f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
@@ -1111,7 +1122,6 @@ window.renderApp = function(data) {
     const gRem = q.geminiRemainingPct ?? 100;
     const c5 = q.claude5hRemainingPct ?? 100;
     const cw = q.claudeWeeklyRemainingPct ?? 100;
-    const cEff = Math.min(c5, cw);
     const card = document.createElement('div');
     card.className = 'pds-card';
     if (a.isActive) card.style.borderColor = 'var(--pds-border-strong)';
@@ -1131,17 +1141,13 @@ window.renderApp = function(data) {
         </div>
       </div>
       ${q.success ? `
-      <div class="pds-grid-2">
+      <div class="pds-grid-2" style="grid-template-columns:repeat(3,1fr);">
+        ${[['Gemini Models', gRem, q.geminiResetSummary], ['Claude &amp; GPT · Weekly', cw, q.claudeWeeklyResetSummary], ['Claude &amp; GPT · 5h', c5, q.claude5hResetSummary]].map(([label, pct, reset]) => `
         <div class="pds-subbox">
-          <div class="pds-row"><span style="font-weight:600;font-size:12px;">Gemini Models</span><span style="font-weight:700;color:${gRem<=15?'var(--pds-red)':'var(--pds-ink)'}">${gRem.toFixed(1)}%</span></div>
-          <div class="pds-bar-wrap"><div class="pds-bar-fill ${gRem<=15?'critical':''}" style="width:${gRem}%"></div></div>
-          <div class="pds-sub">Reset: ${q.geminiResetSummary || 'N/A'}</div>
-        </div>
-        <div class="pds-subbox">
-          <div class="pds-row"><span style="font-weight:600;font-size:12px;">Claude &amp; GPT (5h / Wk)</span><span style="font-weight:700;color:${cEff<=15?'var(--pds-red)':'var(--pds-ink)'}">5h: ${c5.toFixed(0)}% • Wk: ${cw.toFixed(0)}%</span></div>
-          <div class="pds-bar-wrap"><div class="pds-bar-fill ${c5<=15?'critical':''}" style="width:${c5}%"></div></div>
-          <div class="pds-sub">5h: ${q.claude5hResetSummary} • Wk: ${q.claudeWeeklyResetSummary}</div>
-        </div>
+          <div class="pds-row"><span style="font-weight:600;font-size:12px;">${label}</span><span style="font-weight:700;color:${pct<=15?'var(--pds-red)':'var(--pds-ink)'}">${pct.toFixed(1)}%</span></div>
+          <div class="pds-bar-wrap"><div class="pds-bar-fill ${pct<=15?'critical':''}" style="width:${pct}%"></div></div>
+          <div class="pds-sub">Reset: ${reset || 'N/A'}</div>
+        </div>`).join('')}
       </div>` : `<div class="pds-sub" style="margin-top:8px;">${q.error || 'Fetching quotas...'}</div>`}
     `;
     accRoot.appendChild(card);
@@ -1268,7 +1274,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
             let email = (acc["email"] as? String) ?? ""
             let key = (acc["key"] as? String) ?? ""
             let active = (acc["isActive"] as? Bool) ?? false
-            let mi = NSMenuItem(title: (active ? "● " : "  ") + email, action: active ? nil : #selector(onMenuSwitch(_:)), keyEquivalent: "")
+            let mi = NSMenuItem(title: (active ? "● " : "  ") + email + quotaSuffix(acc["quota"] as? [String: Any]), action: active ? nil : #selector(onMenuSwitch(_:)), keyEquivalent: "")
             mi.target = self
             mi.representedObject = key
             menu.addItem(mi)
@@ -1276,6 +1282,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         menu.addItem(.separator())
         let quit = NSMenuItem(title: "Quit", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         menu.addItem(quit)
+    }
+
+    // "  ·  Gemini 58% ↻4h 6m  ·  Wk 88% ↻13h 11m  ·  5h 100%"; the countdown is recomputed from the reset time on every open.
+    func quotaSuffix(_ q: [String: Any]?) -> String {
+        guard let q = q, (q["success"] as? Bool) == true else { return "" }
+        func part(_ label: String, _ pct: String, _ iso: String) -> String {
+            let p = (q[pct] as? Double) ?? 100
+            let at = (q[iso] as? String) ?? ""
+            return "\(label) \(Int(p.rounded()))%" + (at.isEmpty ? "" : " ↻" + MacQuotaAndLsClient.shared.formatReset(at))
+        }
+        return "  ·  " + [part("Gemini", "geminiRemainingPct", "geminiResetISO"),
+                          part("Wk", "claudeWeeklyRemainingPct", "claudeWeeklyResetISO"),
+                          part("5h", "claude5hRemainingPct", "claude5hResetISO")].joined(separator: "  ·  ")
     }
 
     @objc func onShowWindow() {
