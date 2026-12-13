@@ -177,22 +177,37 @@ final class MacAccountStore {
         return (at, rt, em)
     }
 
+    // Antigravity >= 2.40 keeps the login under account "antigravity-unified"; older builds used "antigravity".
+    static let keychainAccounts = ["antigravity-unified", "antigravity"]
+
     func getCurrentKeychainRawJson() -> String? {
-        let (code, out, _) = runCommand("/usr/bin/security", ["find-generic-password", "-s", "gemini", "-a", "antigravity", "-w"])
-        guard code == 0, !out.isEmpty else { return nil }
-        return normalizeToRawJson(out)
+        for acct in MacAccountStore.keychainAccounts {
+            let (code, out, _) = runCommand("/usr/bin/security", ["find-generic-password", "-s", "gemini", "-a", acct, "-w"])
+            if code == 0, !out.isEmpty, let norm = normalizeToRawJson(out) { return norm }
+        }
+        return nil
     }
 
     func setKeychainToken(_ rawJson: String) -> Bool {
-        let payload = encodeGoKeyring(rawJson)
-        let (code, _, _) = runCommand("/usr/bin/security", ["add-generic-password", "-U", "-s", "gemini", "-a", "antigravity", "-w", payload])
-        if code == 0 { return true }
-        let (code2, _, _) = runCommand("/usr/bin/security", ["add-generic-password", "-U", "-s", "gemini", "-a", "antigravity", "-w", rawJson])
-        return code2 == 0
+        var ok = false
+        for acct in MacAccountStore.keychainAccounts {
+            var json = rawJson
+            // The unified store marks its payload; tokens saved from older builds lack the flag.
+            if acct == "antigravity-unified", var obj = decodeTokenPayload(rawJson), obj["unified"] == nil {
+                obj["unified"] = true
+                if let d = try? JSONSerialization.data(withJSONObject: obj, options: []), let s = String(data: d, encoding: .utf8) { json = s }
+            }
+            let payload = encodeGoKeyring(json)
+            let (code, _, _) = runCommand("/usr/bin/security", ["add-generic-password", "-U", "-s", "gemini", "-a", acct, "-w", payload])
+            if code == 0 { ok = true }
+        }
+        return ok
     }
 
     func deleteKeychainToken() {
-        _ = runCommand("/usr/bin/security", ["delete-generic-password", "-s", "gemini", "-a", "antigravity"])
+        for acct in MacAccountStore.keychainAccounts {
+            _ = runCommand("/usr/bin/security", ["delete-generic-password", "-s", "gemini", "-a", acct])
+        }
     }
 
     func loadManifest() -> [String: [String: Any]] {
