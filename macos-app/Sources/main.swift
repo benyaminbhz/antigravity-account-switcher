@@ -2,6 +2,7 @@ import Cocoa
 import WebKit
 import Foundation
 import Darwin
+import Network
 
 // MARK: - OAuth Client Constants (Antigravity Desktop)
 let OAUTH_CLIENT_ID: String = {
@@ -12,6 +13,89 @@ let OAUTH_CLIENT_SECRET: String = {
     let codes: [UInt8] = [71,79,67,83,80,88,45,75,53,56,70,87,82,52,56,54,76,100,76,74,49,109,76,66,56,115,88,67,52,122,54,113,68,65,102]
     return String(bytes: codes, encoding: .utf8) ?? ""
 }()
+
+// MARK: - Live-limits sign-in
+// Google only reports an account's limits to the client that made its login. Logins made by the newer Antigravity cannot be read from here,
+// so each account gets one extra sign-in with this app's own client, used only to read limits (stored in quota-links.json, mode 600).
+final class LimitsLogin {
+    static let shared = LimitsLogin()
+    static let linksPath = "\(AppPaths.accountsDir)/quota-links.json"
+    private var listener: NWListener?
+    private let lock = NSLock()
+
+    static func loadLinks() -> [String: String] {
+        ((try? Data(contentsOf: URL(fileURLWithPath: linksPath))).flatMap { try? JSONSerialization.jsonObject(with: $0) }) as? [String: String] ?? [:]
+    }
+
+    /// Opens Google's sign-in in the browser; `done(nil)` on success, `done(message)` otherwise (always on the main queue).
+    func start(email: String, done: @escaping (String?) -> Void) {
+        listener?.cancel()
+        let state = (0..<16).map { _ in String(format: "%02x", UInt8.random(in: 0...255)) }.joined()
+        var finished = false
+        func finish(_ msg: String?) {
+            lock.lock(); let already = finished; finished = true; lock.unlock()
+            if already { return }
+            listener?.cancel(); listener = nil
+            DispatchQueue.main.async { done(msg) }
+        }
+        let params = NWParameters.tcp
+        params.requiredInterfaceType = .loopback
+        guard let l = try? NWListener(using: params, on: .any) else { return done("Could not open a local port for the sign-in.") }
+        listener = l
+        l.newConnectionHandler = { conn in
+            conn.start(queue: .global())
+            conn.receive(minimumIncompleteLength: 1, maximumLength: 8192) { data, _, _, _ in
+                let line = data.flatMap { String(data: $0, encoding: .utf8) }?.components(separatedBy: "\r\n").first ?? ""
+                let parts = line.split(separator: " ")
+                var q: [String: String] = [:]
+                if parts.count >= 2, let c = URLComponents(string: "http://127.0.0.1" + parts[1]) {
+                    for i in c.queryItems ?? [] { if let v = i.value { q[i.name] = v } }
+                }
+                let isAnswer = q["code"] != nil || q["error"] != nil
+                let page = isAnswer ? "<html><body style='font-family:-apple-system;text-align:center;margin-top:20vh'><h3>Done. You can close this tab and go back to Gravity Hub.</h3></body></html>" : ""
+                let resp = "HTTP/1.1 \(isAnswer ? "200 OK" : "204 No Content")\r\nContent-Type: text/html\r\nContent-Length: \(page.utf8.count)\r\nConnection: close\r\n\r\n" + page
+                conn.send(content: resp.data(using: .utf8), completion: .contentProcessed { _ in conn.cancel() })
+                guard isAnswer else { return }
+                guard q["state"] == state, let code = q["code"] else { return finish(q["error"] == "access_denied" ? "Sign-in was cancelled." : "Sign-in did not complete.") }
+                DispatchQueue.global(qos: .userInitiated).async {
+                    guard let port = self.listener?.port?.rawValue ?? l.port?.rawValue,
+                          let tok = MacQuotaAndLsClient.shared.exchangeCode(code, redirect: "http://127.0.0.1:\(port)/"),
+                          let who = MacAccountStore.shared.fetchGoogleUserEmail(tok.access) else { return finish("Google did not accept the sign-in. Try again.") }
+                    guard who.lowercased() == email.lowercased() else { return finish("You signed in as \(who), but this card is \(email). Nothing was saved.") }
+                    var links = LimitsLogin.loadLinks()
+                    links[email.lowercased()] = tok.refresh
+                    if let d = try? JSONSerialization.data(withJSONObject: links) {
+                        try? d.write(to: URL(fileURLWithPath: LimitsLogin.linksPath), options: .atomic)
+                        chmod(LimitsLogin.linksPath, 0o600)
+                    }
+                    finish(nil)
+                }
+            }
+        }
+        l.stateUpdateHandler = { st in
+            switch st {
+            case .ready:
+                guard let port = l.port?.rawValue else { return finish("Could not open a local port for the sign-in.") }
+                var c = URLComponents(string: "https://accounts.google.com/o/oauth2/v2/auth")!
+                c.queryItems = [
+                    URLQueryItem(name: "client_id", value: OAUTH_CLIENT_ID),
+                    URLQueryItem(name: "redirect_uri", value: "http://127.0.0.1:\(port)/"),
+                    URLQueryItem(name: "response_type", value: "code"),
+                    URLQueryItem(name: "scope", value: "https://www.googleapis.com/auth/cloud-platform https://www.googleapis.com/auth/userinfo.email https://www.googleapis.com/auth/userinfo.profile https://www.googleapis.com/auth/cclog https://www.googleapis.com/auth/experimentsandconfigs"),
+                    URLQueryItem(name: "access_type", value: "offline"),
+                    URLQueryItem(name: "prompt", value: "consent"),
+                    URLQueryItem(name: "login_hint", value: email),
+                    URLQueryItem(name: "state", value: state)
+                ]
+                if let u = c.url { NSWorkspace.shared.open(u) }
+            case .failed: finish("Could not open a local port for the sign-in.")
+            default: break
+            }
+        }
+        l.start(queue: .global())
+        DispatchQueue.global().asyncAfter(deadline: .now() + 240) { finish("The sign-in took too long and was cancelled.") }
+    }
+}
 
 // MARK: - Paths
 struct AppPaths {
@@ -173,7 +257,7 @@ final class MacAccountStore {
         let tokenObj = (obj["token"] as? [String: Any]) ?? obj
         let at = (tokenObj["access_token"] as? String) ?? ""
         let rt = (tokenObj["refresh_token"] as? String) ?? ""
-        let em = (obj["email"] as? String) ?? ""
+        let em = (obj["email"] as? String) ?? (obj["id_token_email"] as? String) ?? ""
         return (at, rt, em)
     }
 
@@ -488,6 +572,28 @@ final class MacQuotaAndLsClient {
         return (statusCode, parsed)
     }
 
+    func exchangeCode(_ code: String, redirect: String) -> (access: String, refresh: String)? {
+        guard let url = URL(string: "https://oauth2.googleapis.com/token") else { return nil }
+        var req = URLRequest(url: url, timeoutInterval: 8.0)
+        req.httpMethod = "POST"
+        req.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
+        var allowed = CharacterSet.alphanumerics; allowed.insert(charactersIn: "-._~")
+        func enc(_ v: String) -> String { v.addingPercentEncoding(withAllowedCharacters: allowed) ?? "" }
+        req.httpBody = ["code": code, "client_id": OAUTH_CLIENT_ID, "client_secret": OAUTH_CLIENT_SECRET, "redirect_uri": redirect, "grant_type": "authorization_code"]
+            .map { "\($0.key)=\(enc($0.value))" }.joined(separator: "&").data(using: .utf8)
+        let sem = DispatchSemaphore(value: 0)
+        var out: (String, String)? = nil
+        URLSession.shared.dataTask(with: req) { data, resp, _ in
+            defer { sem.signal() }
+            guard (resp as? HTTPURLResponse)?.statusCode == 200, let data = data,
+                  let o = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let a = o["access_token"] as? String, let r = o["refresh_token"] as? String else { return }
+            out = (a, r)
+        }.resume()
+        _ = sem.wait(timeout: .now() + 8.5)
+        return out
+    }
+
     private func refreshAccessToken(_ refreshToken: String) -> String? {
         guard !refreshToken.isEmpty, let url = URL(string: "https://oauth2.googleapis.com/token") else { return nil }
         var req = URLRequest(url: url, timeoutInterval: 6.0)
@@ -513,10 +619,12 @@ final class MacQuotaAndLsClient {
         return newTok
     }
 
-    func fetchAccountQuota(_ acc: [String: Any]) -> [String: Any] {
+    private func fetchQuotaFromCloud(_ acc: [String: Any]) -> [String: Any] {
         let email = (acc["email"] as? String) ?? ""
-        var at = (acc["accessToken"] as? String) ?? ""
-        let rt = (acc["refreshToken"] as? String) ?? ""
+        // An account with a "live limits" sign-in is read through that; the Antigravity login itself is not accepted for this.
+        let link = LimitsLogin.loadLinks()[email.lowercased()]
+        var at = link == nil ? ((acc["accessToken"] as? String) ?? "") : ""
+        let rt = link ?? ((acc["refreshToken"] as? String) ?? "")
         if at.isEmpty, let refreshed = refreshAccessToken(rt) { at = refreshed }
         if at.isEmpty {
             return ["email": email, "success": false, "error": "Missing access token"]
@@ -538,85 +646,87 @@ final class MacQuotaAndLsClient {
         let currTier = (lca?["currentTier"] as? [String: Any])?["name"] as? String
         let planName = paidTier ?? currTier ?? "Antigravity"
 
-        let (_, summary) = httpJson("\(cloudCodeBase)/v1internal:retrieveUserQuotaSummary", headers: headers, body: ["project": projectId])
-        let (mCode, modelsRes) = httpJson("\(cloudCodeBase)/v1internal:fetchAvailableModels", headers: headers, body: ["project": projectId])
-        if mCode < 200 || mCode >= 300 || modelsRes == nil {
-            return ["email": email, "success": false, "error": "Quota API HTTP \(mCode)"]
+        let (sCode, summary) = httpJson("\(cloudCodeBase)/v1internal:retrieveUserQuotaSummary", headers: headers, body: ["project": projectId])
+        // Never invent 100%: if Google refuses (e.g. a login made by a newer Antigravity client), say so.
+        guard sCode == 200, let sum = summary else {
+            return ["email": email, "success": false, "error": "Google did not return limits (HTTP \(sCode))"]
         }
+        var out = parseQuotaSummary(sum)
+        out["email"] = email
+        out["planName"] = planName
+        // Gemini 5-hour limit: the web API does not group it, but every Gemini model carries it (lowest wins).
+        let (_, models) = httpJson("\(cloudCodeBase)/v1internal:fetchAvailableModels", headers: headers, body: ["project": projectId])
+        var low: (Double, String)? = nil
+        for (id, m) in (models?["models"] as? [String: [String: Any]]) ?? [:] {
+            let name = (id + " " + ((m["displayName"] as? String) ?? "")).lowercased()
+            guard (m["isInternal"] as? Bool) != true, !name.contains("claude"), !name.contains("gpt"), name.contains("gemini"),
+                  let qi = m["quotaInfo"] as? [String: Any] else { continue }
+            let rem = (qi["remainingFraction"] as? Double) ?? 0.0
+            let rst = (qi["resetTime"] as? String) ?? ""
+            if (name.contains("preview") || name.contains("tab_")) && rem >= 0.999 && rst.isEmpty { continue }
+            if low == nil || rem < low!.0 { low = (rem, rst) }
+        }
+        if let l = low { out["g5hPct"] = (l.0 * 1000.0).rounded() / 10.0; out["g5hISO"] = l.1 }
+        return out
+    }
 
-        var claude5h = 100.0
-        var claude5hReset = "No active limit"
-        var claude5hISO = ""
-        var claudeWk = 100.0
-        var claudeWkReset = "No active limit"
-        var claudeWkISO = ""
-        // Current API nests buckets under groups[]; older responses had them at the top level.
-        var buckets = (summary?["buckets"] as? [[String: Any]]) ?? []
-        for g in (summary?["groups"] as? [[String: Any]]) ?? [] { buckets += (g["buckets"] as? [[String: Any]]) ?? [] }
-        for b in buckets {
-            let bid = ((b["quotaId"] as? String) ?? (b["bucketId"] as? String) ?? "").lowercased()
+    // Both Gemini and Claude/GPT groups carry a 5-hour and a weekly bucket (bucketId "gemini-5h", "gemini-weekly", "3p-5h", "3p-weekly").
+    // Current API nests buckets under groups[]; older responses had them at the top level. Missing bucket = untouched limit = 100%.
+    func parseQuotaSummary(_ root: [String: Any]) -> [String: Any] {
+        let sum = (root["response"] as? [String: Any]) ?? root
+        var buckets = (sum["buckets"] as? [[String: Any]]) ?? []
+        for g in (sum["groups"] as? [[String: Any]]) ?? [] { buckets += (g["buckets"] as? [[String: Any]]) ?? [] }
+        var out: [String: Any] = ["success": true]
+        for (id, key) in [("gemini-5h", "g5h"), ("gemini-weekly", "gWk"), ("3p-5h", "c5h"), ("3p-weekly", "cWk")] {
+            let b = buckets.first { (((($0["bucketId"] as? String) ?? ($0["quotaId"] as? String)) ?? "").lowercased()) == id }
+            guard let b = b else { continue }
             let rem = (b["remainingFraction"] as? Double) ?? 0.0 // Protobuf3 omits 0.0
-            let iso = (b["resetTime"] as? String) ?? ""
-            let rst = formatReset(iso)
-            if bid.contains("3p-5h") {
-                claude5h = min(claude5h, rem * 100.0)
-                claude5hReset = rst
-                claude5hISO = iso
-            } else if bid.contains("3p-weekly") {
-                claudeWk = min(claudeWk, rem * 100.0)
-                claudeWkReset = rst
-                claudeWkISO = iso
-            }
+            out[key + "Pct"] = (rem * 1000.0).rounded() / 10.0
+            out[key + "ISO"] = (b["resetTime"] as? String) ?? ""
         }
+        return out
+    }
 
-        var modelsList: [[String: Any]] = []
-        var geminiRem = 100.0
-        var geminiReset = "No active limit"
-        var geminiISO = ""
-        if let modelsDict = modelsRes?["models"] as? [String: [String: Any]] {
-            for (mId, mInfo) in modelsDict {
-                if (mInfo["isInternal"] as? Bool) == true { continue }
-                guard let qi = mInfo["quotaInfo"] as? [String: Any] else { continue }
-                let remFrac = (qi["remainingFraction"] as? Double) ?? 0.0 // Protobuf3 omits 0.0
-                let remPct = (remFrac * 1000.0).rounded() / 10.0
-                let disp = (mInfo["displayName"] as? String) ?? mId
-                let rstRaw = (qi["resetTime"] as? String) ?? ""
-                let rstSum = formatReset(rstRaw)
-                let lowId = (mId + " " + disp).lowercased()
-                let isClaude = lowId.contains("claude") || lowId.contains("gpt")
-                if !isClaude {
-                    if (lowId.contains("preview") || lowId.contains("tab_")) && remFrac >= 0.999 && rstRaw.isEmpty { continue }
-                    if remPct < geminiRem {
-                        geminiRem = remPct
-                        geminiReset = rstSum
-                        geminiISO = rstRaw
-                    }
-                }
-                modelsList.append([
-                    "id": mId,
-                    "displayName": disp,
-                    "remainingPercent": remPct,
-                    "resetSummary": rstSum
-                ])
-            }
+    // Limits of the account Antigravity is signed in to, straight from its own language server (the only source that works for new-style logins).
+    private func fetchQuotaViaLs(email: String) -> [String: Any]? {
+        guard let ls = discoverLs() else { return nil }
+        let meta: [String: Any] = ["metadata": ["ideName": "antigravity", "extensionName": "antigravity"]]
+        guard let us = lsRpc(ls, method: "GetUserStatus", body: meta)?["userStatus"] as? [String: Any],
+              ((us["email"] as? String) ?? "").lowercased() == email.lowercased(),
+              let sum = lsRpc(ls, method: "RetrieveUserQuotaSummary", body: meta) else { return nil }
+        var out = parseQuotaSummary(sum)
+        out["email"] = email
+        out["planName"] = ((us["userTier"] as? [String: Any])?["name"] as? String) ?? "Antigravity"
+        return out
+    }
+
+    private let quotaCachePath = "\(AppPaths.accountsDir)/quota-cache.json"
+    private let cacheLock = NSLock()
+
+    /// Live limits for one account: local language server if it is the signed-in one, else Google's API; falls back to the last values seen.
+    func fetchAccountQuota(_ acc: [String: Any]) -> [String: Any] {
+        let email = (acc["email"] as? String) ?? ""
+        var res = fetchQuotaViaLs(email: email) ?? fetchQuotaFromCloud(acc)
+        if (res["success"] as? Bool) == true, res["g5hPct"] == nil {
+            res = ["email": email, "success": false, "error": "Google did not report Gemini limits for this login"]
         }
-        modelsList.sort { ($0["displayName"] as? String ?? "") < ($1["displayName"] as? String ?? "") }
-
-        return [
-            "email": email,
-            "planName": planName,
-            "success": true,
-            "geminiRemainingPct": (geminiRem * 10).rounded() / 10,
-            "geminiResetSummary": geminiReset,
-            "claude5hRemainingPct": (claude5h * 10).rounded() / 10,
-            "claude5hResetSummary": claude5hReset,
-            "claudeWeeklyRemainingPct": (claudeWk * 10).rounded() / 10,
-            "claudeWeeklyResetSummary": claudeWkReset,
-            "geminiResetISO": geminiISO,
-            "claude5hResetISO": claude5hISO,
-            "claudeWeeklyResetISO": claudeWkISO,
-            "models": modelsList
-        ]
+        cacheLock.lock(); defer { cacheLock.unlock() }
+        var cache = ((try? Data(contentsOf: URL(fileURLWithPath: quotaCachePath))).flatMap { try? JSONSerialization.jsonObject(with: $0) }) as? [String: [String: Any]] ?? [:]
+        if (res["success"] as? Bool) == true, res["gWkPct"] == nil, let old = cache[email], let w = old["gWkPct"] {
+            res["gWkPct"] = w; res["gWkISO"] = old["gWkISO"]; res["gWkSeenAt"] = old["gWkSeenAt"] ?? old["seenAt"]
+        }
+        if (res["success"] as? Bool) == true {
+            res["seenAt"] = ISO8601DateFormatter().string(from: Date())
+            cache[email] = res
+            if let d = try? JSONSerialization.data(withJSONObject: cache) { try? d.write(to: URL(fileURLWithPath: quotaCachePath), options: .atomic); chmod(quotaCachePath, 0o600) }
+        } else if var old = cache[email] {
+            old["stale"] = true
+            old["staleReason"] = res["error"]
+            return old
+        } else {
+            res["error"] = "Google gives no limits for this login. Make it the active account in Antigravity once and they will appear."
+        }
+        return res
     }
 
     func formatReset(_ iso: String) -> String {
@@ -989,6 +1099,13 @@ let EMBEDDED_UI_HTML = """
   .pds-bar-fill { height: 100%; background: var(--pds-bar); border-radius: 99px; transition: width .25s ease; }
   .pds-bar-fill.critical { background: var(--pds-red); }
   .pds-grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 12px; }
+  .acc { padding: 9px 12px; margin-bottom: 8px; border-radius: 10px; }
+  .acc .pds-title { font-size: 13px; }
+  .acc .pds-btn-sec, .acc .pds-pill { padding: 4px 10px; font-size: 11px; border-radius: 7px; }
+  .lim-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 7px; }
+  .lim { background: var(--pds-sub); border: 1px solid var(--pds-border); border-radius: 8px; padding: 6px 10px 7px; }
+  .lim-top { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; font-size: 12px; }
+  .lim-bar { height: 6px; margin: 5px 0 0; }
   .pds-subbox { background: var(--pds-sub); border: 1px solid var(--pds-border); border-radius: 9px; padding: 10px 12px; }
   select { width: 100%; background: var(--pds-sub); color: var(--pds-ink); border: 1px solid var(--pds-border); border-radius: 7px; padding: 6px 8px; font-size: 12px; }
   input[type=number] { width: 68px; background: var(--pds-sub); color: var(--pds-ink); border: 1px solid var(--pds-border); border-radius: 7px; padding: 5px 8px; font-size: 12px; }
@@ -1100,6 +1217,30 @@ function fmtK(n) {
   if (Math.abs(n) >= 1000) return (n/1000).toFixed(1)+'k';
   return String(Math.round(n));
 }
+function fmtLeft(ms) {
+  const m = Math.max(1, Math.round(ms / 60000)), d = Math.floor(m / 1440), h = Math.floor((m % 1440) / 60), mm = m % 60;
+  return d > 0 ? d + 'd ' + h + 'h' : h > 0 ? h + 'h ' + mm + 'm' : mm + 'm';
+}
+function limitsHtml(q) {
+  const now = Date.now();
+  const rows = [['5-hour', 'g5h'], ['Weekly', 'gWk']].map(([label, k]) => {
+    const t = q[k + 'ISO'] ? Date.parse(q[k + 'ISO']) : NaN;
+    const passed = !isNaN(t) && t <= now;
+    const when = (!isNaN(t) && !passed) ? t : NaN;
+    const at = isNaN(when) ? '' : (when - now > 864e5 ? new Date(when).toLocaleDateString([], {weekday:'short'}) + ' ' : '') + new Date(when).toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'});
+    const known = q[k + 'Pct'] !== undefined;
+    const seen = k === 'gWk' && q.gWkSeenAt ? ' · seen ' + new Date(q.gWkSeenAt).toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'}) : '';
+    return { label, when, pct: known ? (passed ? 100 : q[k + 'Pct']) : null, text: !known ? 'not reported yet' : isNaN(when) ? 'no reset pending' : 'resets ' + fmtLeft(when - now) + ' · ' + at + seen };
+  });
+  const next = Math.min(...rows.map(r => r.when).filter(t => !isNaN(t)));
+  const meta = [q.stale ? 'seen ' + new Date(q.seenAt).toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'}) : '', isFinite(next) ? 'next reset ' + fmtLeft(next - now) : ''].filter(Boolean).join(' · ');
+  const html = `<div class="lim-grid">${rows.map(r => `
+    <div class="lim">
+      <div class="lim-top"><span><b>${r.label}</b> <span class="pds-sub">${r.text}</span></span><b style="color:${r.pct !== null && r.pct<=15?'var(--pds-red)':'var(--pds-ink)'}">${r.pct === null ? '—' : Math.round(r.pct) + '%'}</b></div>
+      <div class="pds-bar-wrap lim-bar"><div class="pds-bar-fill ${r.pct !== null && r.pct<=15?'critical':''}" style="width:${r.pct ?? 0}%"></div></div>
+    </div>`).join('')}</div>`;
+  return { meta, html };
+}
 window.renderApp = function(data) {
   const s = data.settings || {};
   const theme = s.ThemeBase === 'light' ? 'light' : 'dark';
@@ -1119,36 +1260,25 @@ window.renderApp = function(data) {
   accRoot.innerHTML = accs.length ? '' : '<div class="pds-card pds-sub">No saved accounts yet. Sign in to Antigravity and click Save Active.</div>';
   for (const a of accs) {
     const q = a.quota || {};
-    const gRem = q.geminiRemainingPct ?? 100;
-    const c5 = q.claude5hRemainingPct ?? 100;
-    const cw = q.claudeWeeklyRemainingPct ?? 100;
     const card = document.createElement('div');
-    card.className = 'pds-card';
+    card.className = 'pds-card acc';
     if (a.isActive) card.style.borderColor = 'var(--pds-border-strong)';
+    const L = q.success ? limitsHtml(q) : null;
     card.innerHTML = `
       <div class="pds-row">
-        <div>
-          <div style="display:flex;align-items:center;gap:8px;">
-            <span class="pds-title">${a.email}</span>
-            ${a.isActive ? '<span class="pds-pill active" style="padding:2px 8px;font-size:10.5px;">ACTIVE</span>' : ''}
-            ${q.planName ? `<span class="pds-sub" style="background:var(--pds-sub);padding:2px 7px;border-radius:5px;">${q.planName}</span>` : ''}
-          </div>
-          <div class="pds-sub" style="margin-top:2px;">Saved: ${a.savedAt || 'Unknown'}</div>
+        <div style="display:flex;align-items:center;gap:7px;min-width:0;">
+          <span class="pds-title" title="Saved: ${a.savedAt || 'Unknown'}">${a.email}</span>
+          ${a.isActive ? '<span class="pds-pill active" style="padding:1px 7px;font-size:10px;">ACTIVE</span>' : ''}
+          ${q.planName ? `<span class="pds-sub" style="background:var(--pds-sub);padding:1px 6px;border-radius:5px;font-size:10.5px;">${q.planName}</span>` : ''}
         </div>
-        <div style="display:flex;gap:6px;">
+        <div style="display:flex;align-items:center;gap:6px;">
+          <span class="pds-sub">${L ? L.meta : ''}</span>
+          ${!a.isActive && !a.hasLink ? `<button class="pds-btn-sec" title="Sign in once so this account's limits stay live" onclick="bridgeCall('linkLimits',{email:'${a.email}'})">Connect live limits</button>` : ''}
           ${!a.isActive ? `<button class="pds-pill active" onclick="bridgeCall('switchAcc',{key:'${a.key}'})">Switch</button>` : ''}
           <button class="pds-btn-sec" onclick="bridgeCall('deleteAcc',{key:'${a.key}'})">Delete</button>
         </div>
       </div>
-      ${q.success ? `
-      <div class="pds-grid-2" style="grid-template-columns:repeat(3,1fr);">
-        ${[['Gemini Models', gRem, q.geminiResetSummary], ['Claude &amp; GPT · Weekly', cw, q.claudeWeeklyResetSummary], ['Claude &amp; GPT · 5h', c5, q.claude5hResetSummary]].map(([label, pct, reset]) => `
-        <div class="pds-subbox">
-          <div class="pds-row"><span style="font-weight:600;font-size:12px;">${label}</span><span style="font-weight:700;color:${pct<=15?'var(--pds-red)':'var(--pds-ink)'}">${pct.toFixed(1)}%</span></div>
-          <div class="pds-bar-wrap"><div class="pds-bar-fill ${pct<=15?'critical':''}" style="width:${pct}%"></div></div>
-          <div class="pds-sub">Reset: ${reset || 'N/A'}</div>
-        </div>`).join('')}
-      </div>` : `<div class="pds-sub" style="margin-top:8px;">${q.error || 'Fetching quotas...'}</div>`}
+      ${L ? L.html : `<div class="pds-sub" style="margin-top:5px;">${q.error || 'Fetching limits...'}</div>`}
     `;
     accRoot.appendChild(card);
   }
@@ -1244,7 +1374,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         setupStatusBar()
         refreshAllData(fetchQuotas: true)
         pollTimer = Timer.scheduledTimer(withTimeInterval: 3.5, repeats: true) { [weak self] _ in
-            self?.refreshContextOnly()
+            guard let self = self else { return }
+            self.refreshContextOnly()
+            self.pollTicks += 1
+            if self.pollTicks % 6 == 0 { self.refreshActiveQuota() }
         }
     }
 
@@ -1284,17 +1417,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         menu.addItem(quit)
     }
 
-    // "  ·  Gemini 58% ↻4h 6m  ·  Wk 88% ↻13h 11m  ·  5h 100%"; the countdown is recomputed from the reset time on every open.
+    // "  ·  5h 56%  ·  Wk 89%  ·  next reset 3h 49m"; recomputed from the reset times every time the menu opens.
     func quotaSuffix(_ q: [String: Any]?) -> String {
         guard let q = q, (q["success"] as? Bool) == true else { return "" }
-        func part(_ label: String, _ pct: String, _ iso: String) -> String {
-            let p = (q[pct] as? Double) ?? 100
-            let at = (q[iso] as? String) ?? ""
-            return "\(label) \(Int(p.rounded()))%" + (at.isEmpty ? "" : " ↻" + MacQuotaAndLsClient.shared.formatReset(at))
+        let iso = ISO8601DateFormatter()
+        func when(_ s: String) -> Date? { s.isEmpty ? nil : (iso.date(from: s) ?? { let f = ISO8601DateFormatter(); f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]; return f.date(from: s) }()) }
+        var next: Date? = nil
+        func part(_ label: String, _ key: String) -> String {
+            var p = (q[key + "Pct"] as? Double) ?? 100
+            if let d = when((q[key + "ISO"] as? String) ?? "") {
+                if d <= Date() { p = 100 } else if next == nil || d < next! { next = d }
+            }
+            return "\(label) \(Int(p.rounded()))%"
         }
-        return "  ·  " + [part("Gemini", "geminiRemainingPct", "geminiResetISO"),
-                          part("Wk", "claudeWeeklyRemainingPct", "claudeWeeklyResetISO"),
-                          part("5h", "claude5hRemainingPct", "claude5hResetISO")].joined(separator: "  ·  ")
+        var parts = [part("5h", "g5h"), part("Wk", "gWk")]
+        if let n = next { parts.append("next reset " + MacQuotaAndLsClient.shared.formatReset(iso.string(from: n))) }
+        return "  ·  " + parts.joined(separator: "  ·  ") + ((q["stale"] as? Bool) == true ? "  (old)" : "")
     }
 
     @objc func onShowWindow() {
@@ -1309,25 +1447,58 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
     @objc func onMenuSwitch(_ sender: NSMenuItem) {
         guard let key = sender.representedObject as? String else { return }
         let overlay = (MacAccountStore.shared.loadSettings()["InAppOverlayMode"] as? Bool) ?? true
-        _ = MacAccountStore.shared.switchToAccount(key: key, overlayMode: overlay)
-        refreshAllData(fetchQuotas: true)
+        DispatchQueue.global(qos: .userInitiated).async {
+            _ = MacAccountStore.shared.switchToAccount(key: key, overlayMode: overlay)
+            self.refreshAllData(fetchQuotas: true)
+        }
     }
 
+    private var pollTicks = 0
+    private var quotaPollBusy = false
+    // Only the signed-in account can be read live, and it is the only one whose limits change while it is in use: refresh it about every 20s.
+    func refreshActiveQuota() {
+        if quotaPollBusy { return }
+        quotaPollBusy = true
+        DispatchQueue.global(qos: .utility).async {
+            defer { self.quotaPollBusy = false }
+            guard let i = self.cachedAccounts.firstIndex(where: { ($0["isActive"] as? Bool) == true }) else { return }
+            let q = MacQuotaAndLsClient.shared.fetchAccountQuota(self.cachedAccounts[i])
+            guard i < self.cachedAccounts.count else { return }
+            self.cachedAccounts[i]["quota"] = q
+            self.pushUiState()
+        }
+    }
+    private var contextPollBusy = false
     func refreshContextOnly() {
+        if contextPollBusy { return }
+        contextPollBusy = true
         DispatchQueue.global(qos: .utility).async {
             self.latestContext = MacQuotaAndLsClient.shared.fetchContextTelemetry()
             self.pushUiState()
+            self.contextPollBusy = false
         }
     }
 
     func refreshAllData(fetchQuotas: Bool) {
         DispatchQueue.global(qos: .userInitiated).async {
             var accs = MacAccountStore.shared.loadSavedAccounts()
-            if fetchQuotas {
-                for i in 0..<accs.count {
-                    accs[i]["quota"] = MacQuotaAndLsClient.shared.fetchAccountQuota(accs[i])
-                }
+            // Show the list at once with the last known quotas, then refresh them (all accounts in parallel).
+            let links = LimitsLogin.loadLinks()
+            for i in accs.indices {
+                accs[i]["hasLink"] = links[((accs[i]["email"] as? String) ?? "").lowercased()] != nil
+                accs[i]["quota"] = self.cachedAccounts.first { ($0["key"] as? String) == (accs[i]["key"] as? String) }?["quota"]
             }
+            self.cachedAccounts = accs
+            self.pushUiState()
+            guard fetchQuotas else { return }
+            let base = accs
+            var quotas = [[String: Any]?](repeating: nil, count: base.count)
+            let lock = NSLock()
+            DispatchQueue.concurrentPerform(iterations: base.count) { i in
+                let q = MacQuotaAndLsClient.shared.fetchAccountQuota(base[i])
+                lock.lock(); quotas[i] = q; lock.unlock()
+            }
+            for i in accs.indices { accs[i]["quota"] = quotas[i] }
             self.cachedAccounts = accs
             self.latestContext = MacQuotaAndLsClient.shared.fetchContextTelemetry()
             self.pushUiState()
@@ -1391,16 +1562,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         switch action {
         case "refreshAll":
             refreshAllData(fetchQuotas: true)
+        // These wait on Antigravity and the network, so they must not run on the main thread (the window would freeze).
         case "saveCurrent":
-            _ = MacAccountStore.shared.saveCurrentSession()
-            refreshAllData(fetchQuotas: true)
+            DispatchQueue.global(qos: .userInitiated).async {
+                let (ok, msg) = MacAccountStore.shared.saveCurrentSession()
+                if !ok { DispatchQueue.main.async { let a = NSAlert(); a.messageText = "Could not save the active account"; a.informativeText = msg; a.runModal() } }
+                self.refreshAllData(fetchQuotas: true)
+            }
         case "logoutNew":
-            MacAccountStore.shared.logoutAndLaunchNew(overlayMode: (settings["InAppOverlayMode"] as? Bool) ?? true)
-            refreshAllData(fetchQuotas: false)
+            let overlay = (settings["InAppOverlayMode"] as? Bool) ?? true
+            DispatchQueue.global(qos: .userInitiated).async {
+                MacAccountStore.shared.logoutAndLaunchNew(overlayMode: overlay)
+                self.refreshAllData(fetchQuotas: false)
+            }
         case "switchAcc":
             if let key = body["key"] as? String {
-                _ = MacAccountStore.shared.switchToAccount(key: key, overlayMode: (settings["InAppOverlayMode"] as? Bool) ?? true)
-                refreshAllData(fetchQuotas: true)
+                let overlay = (settings["InAppOverlayMode"] as? Bool) ?? true
+                DispatchQueue.global(qos: .userInitiated).async {
+                    _ = MacAccountStore.shared.switchToAccount(key: key, overlayMode: overlay)
+                    self.refreshAllData(fetchQuotas: true)
+                }
+            }
+        case "linkLimits":
+            if let email = body["email"] as? String {
+                LimitsLogin.shared.start(email: email) { err in
+                    if let err = err { let a = NSAlert(); a.messageText = "Live limits not connected"; a.informativeText = err; a.runModal() }
+                    else { self.refreshAllData(fetchQuotas: true) }
+                }
             }
         case "deleteAcc":
             if let key = body["key"] as? String {
