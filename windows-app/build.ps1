@@ -2,7 +2,7 @@
 $wpfLib = Join-Path $env:WINDIR "Microsoft.NET\Framework64\v4.0.30319\WPF"
 $root = Split-Path -Parent $PSScriptRoot
 $outExe = Join-Path $root "GravityHub.exe"
-$srcDir = Join-Path $PSScriptRoot "src"
+$srcDir = $PSScriptRoot
 $icon = Join-Path $root "branding\gravity-hub.ico"
 
 $argsList = @(

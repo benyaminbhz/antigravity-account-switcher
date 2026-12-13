@@ -269,6 +269,45 @@ namespace AntigravitySwitcher
             return dict[key].ToString();
         }
 
+        private static void ApplyQuotaSummaryBuckets(AccountQuotaSnapshot snap, object[] buckets)
+        {
+            if (buckets == null) return;
+            foreach (var bObj in buckets)
+            {
+                var b = bObj as Dictionary<string, object>;
+                if (b == null) continue;
+                string bucketId = (GetStringField(b, "quotaId") ?? GetStringField(b, "bucketId") ?? "").ToLowerInvariant();
+                string window = (GetStringField(b, "window") ?? GetStringField(b, "refreshWindowLabel") ?? "").ToLowerInvariant();
+                double rem = ParseRemainingFractionProto3(b);
+                double pct = Math.Round(rem * 100.0, 1);
+                string reset = GetStringField(b, "resetTime");
+                string resetFmt = FormatResetCountdown(reset);
+
+                if (bucketId == "3p-5h" || (bucketId.Contains("3p") && window == "5h"))
+                {
+                    snap.Claude5hRemainingPct = pct;
+                    snap.Claude5hResetSummary = resetFmt;
+                }
+                else if (bucketId == "3p-weekly" || (bucketId.Contains("3p") && window == "weekly"))
+                {
+                    snap.ClaudeWeeklyRemainingPct = pct;
+                    snap.ClaudeWeeklyResetSummary = resetFmt;
+                }
+                else if (bucketId == "gemini-5h")
+                {
+                    snap.HasGemini5h = true;
+                    snap.Gemini5hRemainingPct = pct;
+                    snap.Gemini5hResetSummary = resetFmt;
+                }
+                else if (bucketId == "gemini-weekly")
+                {
+                    snap.HasGeminiWeekly = true;
+                    snap.GeminiWeeklyRemainingPct = pct;
+                    snap.GeminiWeeklyResetSummary = resetFmt;
+                }
+            }
+        }
+
         private static void ApplyQuotaSummaryGroups(AccountQuotaSnapshot snap, object[] groups)
         {
             if (groups == null) return;
@@ -276,43 +315,7 @@ namespace AntigravitySwitcher
             {
                 var g = gObj as Dictionary<string, object>;
                 if (g == null) continue;
-                var buckets = g.ContainsKey("buckets") ? g["buckets"] as object[] : null;
-                if (buckets == null) continue;
-
-                foreach (var bObj in buckets)
-                {
-                    var b = bObj as Dictionary<string, object>;
-                    if (b == null) continue;
-                    string bucketId = (GetStringField(b, "bucketId") ?? "").ToLowerInvariant();
-                    string window = (GetStringField(b, "window") ?? GetStringField(b, "refreshWindowLabel") ?? "").ToLowerInvariant();
-                    double rem = ParseRemainingFractionProto3(b);
-                    double pct = Math.Round(rem * 100.0, 1);
-                    string reset = GetStringField(b, "resetTime");
-                    string resetFmt = FormatResetCountdown(reset);
-
-                    if (bucketId == "3p-5h" || (bucketId.Contains("3p") && window == "5h"))
-                    {
-                        snap.Claude5hRemainingPct = pct;
-                        snap.Claude5hResetSummary = resetFmt;
-                    }
-                    else if (bucketId == "3p-weekly" || (bucketId.Contains("3p") && window == "weekly"))
-                    {
-                        snap.ClaudeWeeklyRemainingPct = pct;
-                        snap.ClaudeWeeklyResetSummary = resetFmt;
-                    }
-                    else if (bucketId == "gemini-5h")
-                    {
-                        snap.HasGemini5h = true;
-                        snap.Gemini5hRemainingPct = pct;
-                        snap.Gemini5hResetSummary = resetFmt;
-                    }
-                    else if (bucketId == "gemini-weekly")
-                    {
-                        snap.HasGeminiWeekly = true;
-                        snap.GeminiWeeklyRemainingPct = pct;
-                        snap.GeminiWeeklyResetSummary = resetFmt;
-                    }
-                }
+                ApplyQuotaSummaryBuckets(snap, g.ContainsKey("buckets") ? g["buckets"] as object[] : null);
             }
         }
 
@@ -391,6 +394,8 @@ namespace AntigravitySwitcher
                 {
                     string sumTxt = await sumResp.Content.ReadAsStringAsync().ConfigureAwait(false);
                     var sumDict = ser.DeserializeObject(sumTxt) as Dictionary<string, object>;
+                    if (sumDict != null && sumDict.ContainsKey("buckets"))
+                        ApplyQuotaSummaryBuckets(snap, sumDict["buckets"] as object[]);
                     if (sumDict != null && sumDict.ContainsKey("groups"))
                         ApplyQuotaSummaryGroups(snap, sumDict["groups"] as object[]);
                 }
